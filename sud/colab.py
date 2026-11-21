@@ -125,10 +125,11 @@ def _ssh_opts():
             f"-o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ConnectTimeout=10")
 
 
-def tunnel_status(vps_host, vps_user="root"):
-    """Ключ на VPS вместо шелла запускает /root/colab-status.sh: порт туннеля + Traefik."""
+def tunnel_status(vps_host, vps_user="root", ok_marker="OK:"):
+    """Ключ на VPS вместо шелла запускает /root/colab-status.sh: порт туннеля + Traefik.
+    ok_marker — строка, по которой видно, что нужный порт слушает (у KoboldCpp своя)."""
     out = sh(f"ssh -T {_ssh_opts()} {vps_user}@{vps_host}").stdout
-    return "OK:" in out
+    return ok_marker in out
 
 
 SSH_BIND = "127.0.0.1:2222"  # на VPS: вход в Colab по SSH (виден только изнутри VPS)
@@ -166,8 +167,10 @@ def _port_listening(addr):
     return subprocess.run(f"ss -tln | grep -q '{addr} '", shell=True).returncode == 0
 
 
-def tunnel(vps_host, vps_user="root", vps_bind="172.18.0.1:8080", port=7865, ssh_access=True):
-    _write_auth()
+def tunnel(vps_host, vps_user="root", vps_bind="172.18.0.1:8080", port=7865, ssh_access=True,
+           ok_marker="OK:", write_auth=True):
+    if write_auth:
+        _write_auth()
     extra_forward = ""
     if ssh_access:
         _start_sshd()
@@ -199,12 +202,13 @@ done
 
     # '[.]' / '[-]' — чтобы pkill не убил собственную оболочку
     sh(f"pkill -f '{TUNNEL_SCRIPT.replace('.sh', '[.]sh')}'")
-    sh(f"pkill -f 'ssh [-]N.*{vps_bind}'")
+    # все наши туннели на этот VPS (и от другого режима тоже: иначе он держит порт 2222)
+    sh(f"pkill -f 'ssh [-]N.*{vps_user}@{vps_host}'")
     subprocess.Popen(f"nohup bash {TUNNEL_SCRIPT} > {TUNNEL_LOG} 2>&1 &", shell=True)
     time.sleep(6)
 
     print("\n=== ПРОВЕРКИ (статус с VPS) ===")
-    ok = tunnel_status(vps_host, vps_user)
+    ok = tunnel_status(vps_host, vps_user, ok_marker)
     print("✅ Туннель поднят" if ok else "❌ Туннель НЕ поднят, смотри лог ниже")
     print("\n--- tunnel.log ---")
     sh(f"tail -n 5 {TUNNEL_LOG}")

@@ -17,9 +17,24 @@ md_intro = """# Fooocus-sud в Colab
 
 Жми ▶ у ячейки «🚀 Запуск» — и можно отходить: доступ к Drive спрашивается в самом начале.
 Остановить — ⏹ у ячейки (Fooocus остановится). Картинки сохраняются только в `/content` и пропадают вместе с сессией.
+
+**ПРОЕКТ = KoboldCpp** — вместо Fooocus поднимается LLM-сервер для SillyTavern на VPS
+(`http://172.19.0.1:5001`, OpenAI-совместимый — `/v1`). Модель GGUF качается с HuggingFace на диск Colab.
 """
 
 cell1 = r'''# @title 🚀 Запуск Fooocus-sud
+# @markdown **Что запускать.** Вдвоём на одной видеокарте не влезут: сменить — ⏹, «Отключиться и удалить среду», ▶ заново.
+ПРОЕКТ     = "Fooocus"  # @param ["Fooocus", "KoboldCpp"]
+# @markdown ---
+# @markdown **KoboldCpp** (LLM для SillyTavern на VPS). МОДЕЛЬ — `автор/репо:квант` или ссылка на `.gguf` с HuggingFace.
+МОДЕЛЬ     = "unsloth/gemma-4-26B-A4B-it-GGUF:Q4_K_M"  # @param {type:"string"}
+КОНТЕКСТ   = 16384  # @param {type:"integer"}
+СЛОИ_GPU   = -1  # @param {type:"integer"}
+# @markdown СЛОИ_GPU: -1 — подобрать самому под видеокарту, 999 — все слои на GPU.
+KOBOLD_ARGS = ""  # @param {type:"string"}
+KOBOLD_BIND = "172.19.0.1:5001"  # @param {type:"string"}
+# @markdown ---
+# @markdown **Общее**
 BRANCH     = "main"  # @param {type:"string"}
 VPS_HOST   = "128.140.12.50"  # @param {type:"string"}
 VPS_USER   = "root"  # @param {type:"string"}
@@ -57,8 +72,14 @@ if FOOOCUS_DIR not in sys.path:
 import sud.colab as sc
 importlib.reload(sc)
 
-# 4. модели → туннель → Fooocus (ячейка дальше крутится и показывает лог)
-sc.run_all(VPS_HOST, VPS_USER, VPS_BIND, PORT, public_url=PUBLIC_URL)
+# 4. ячейка дальше крутится и показывает лог
+if ПРОЕКТ == "KoboldCpp":   # туннель → KoboldCpp → модель с HF → запуск
+    import sud.kobold as sk
+    importlib.reload(sk)
+    sk.run_all(VPS_HOST, VPS_USER, KOBOLD_BIND, model=МОДЕЛЬ, context=КОНТЕКСТ,
+               gpu_layers=СЛОИ_GPU, extra_args=KOBOLD_ARGS)
+else:                       # модели → туннель → Fooocus
+    sc.run_all(VPS_HOST, VPS_USER, VPS_BIND, PORT, public_url=PUBLIC_URL)
 '''
 
 
