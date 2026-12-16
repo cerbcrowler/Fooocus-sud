@@ -15,6 +15,7 @@ import shutil
 import gradio as gr
 
 from sud import models as M
+from sud import paths
 from sud.catalog import Catalog
 from sud.downloads import cached_size, fetch_sizes_bg, jobs
 
@@ -29,7 +30,8 @@ KINDS = {
 def _on_drive(path):
     """Файл (или ссылка на него) физически лежит на Google Drive — удалять из менеджера нельзя."""
     try:
-        return os.path.realpath(path).startswith("/content/drive/")
+        real = os.path.realpath(path)
+        return real.startswith("/content/drive/") or real.startswith(os.path.realpath(paths.DRIVE_ROOT) + os.sep)
     except OSError:
         return False
 

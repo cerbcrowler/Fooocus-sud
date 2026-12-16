@@ -18,7 +18,8 @@
 import os
 import shutil
 
-DRIVE_ROOT = "/content/drive/MyDrive"
+# Colab: Drive смонтирован сюда. На RunPod и др. — своя папка через SUD_DRIVE_ROOT.
+DRIVE_ROOT = os.environ.get("SUD_DRIVE_ROOT", "/content/drive/MyDrive")
 PROJECT = os.path.join(DRIVE_ROOT, "FOOOCUS-SUD")
 LINKS_FILE = os.path.join(PROJECT, "links.txt")
 MODELS = os.path.join(PROJECT, "models")

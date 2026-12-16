@@ -15,7 +15,7 @@ import os
 import sys
 
 FOOOCUS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DRIVE_ROOT = "/content/drive/MyDrive"
+DRIVE_ROOT = os.environ.get("SUD_DRIVE_ROOT", "/content/drive/MyDrive")   # = sud.paths.DRIVE_ROOT
 LOCAL_SETTINGS = os.path.join(FOOOCUS_DIR, "sud_settings.json")  # если Drive не смонтирован
 BASE_PRESET = os.path.join(FOOOCUS_DIR, "presets", "sud.json")
 STATE_FILE = os.path.join(FOOOCUS_DIR, "sud_state.json")
