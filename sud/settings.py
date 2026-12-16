@@ -66,7 +66,7 @@ def update_state(**kv):
 
 
 def effective():
-    """Итоговый конфиг: база + авто-модель + твои настройки."""
+    """Итоговый конфиг: база + авто-модель + твои настройки + модель из пульта."""
     cfg = _read(BASE_PRESET)
     # запасной вариант (старая сессия, где sync ещё не писал auto_model): модель из прошлого config.txt
     auto_model = load_state().get("auto_model") or _read(CONFIG_TXT).get("default_model")
@@ -77,6 +77,10 @@ def effective():
         if k == "default_model" and v == AUTO:
             continue
         cfg[k] = v
+    # модель из пульта RunPod (env SUD_MODEL, см. models.pult_model) главнее всего; в Colab её нет
+    pult = load_state().get("pult_model")
+    if pult:
+        cfg["default_model"] = pult
     # чтобы Fooocus ничего не докачивал сам по default.json (juggernaut 6 ГБ и т.п.)
     for k in ("checkpoint_downloads", "lora_downloads", "embeddings_downloads", "vae_downloads"):
         cfg.setdefault(k, {})

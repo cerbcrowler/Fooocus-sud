@@ -217,6 +217,30 @@ def download_and_extract_zip(url, destination_dir, token=None):
         log(f"   ❌ Ошибка: {e}")
 
 
+def pult_model(links, checkpoints_dir, token=None):   # links — ВЕСЬ каталог, не только ★
+    """Модель, заданная снаружи (пульт RunPod в Мегаботе): env SUD_MODEL = ссылка HF или имя файла.
+    Качается первой и главнее ⚙️ Настроек и ★ в links.txt. Нет SUD_MODEL (Colab) → None."""
+    want = os.environ.get("SUD_MODEL", "").strip()
+    if not want:
+        return None
+    repo_id, filename = parse_hf_url(want)
+    if not repo_id:   # просто имя файла — он уже должен лежать в checkpoints
+        if os.path.exists(os.path.join(checkpoints_dir, want)):
+            log(f"   ✅ Есть на диске: {want}")
+            return want
+        log(f"   ❌ Не нашёл {want} в {checkpoints_dir} (и это не ссылка HF)")
+        return None
+    # то же имя, что у этой ссылки в links.txt, чтобы в менеджере не было двух копий
+    new_name = os.environ.get("SUD_MODEL_NAME", "").strip() or None
+    if not new_name:
+        for url, name in links.get("CHECKPOINTS", []):
+            if parse_hf_url(url) == (repo_id, filename):
+                new_name = name
+                break
+    path = download_from_hf(want, new_name, checkpoints_dir, token=token, min_size_mb=10)
+    return os.path.basename(path) if path else None
+
+
 # ---------- default_model + config.txt ----------
 
 def detect_default_model(links, checkpoints_dir):
@@ -362,6 +386,14 @@ def sync(fooocus_dir, drive_base=None, hf_token=None):
             log(f"   {'📁' if main else '🕰 старая папка:'} {src}")
             link_tree_from_drive(src, dest, exts, skip_dirs=skip, keep_structure=keep, overwrite=main)
 
+    from sud import settings
+    forced = None
+    if os.environ.get("SUD_MODEL", "").strip():
+        log("\n=== 🎮 МОДЕЛЬ ИЗ ПУЛЬТА ===")
+        all_links = parse_links_file(p.links_file, autoload_only=False) if os.path.isfile(p.links_file) else {}
+        forced = pult_model(all_links, p.checkpoints, token=hf_token)
+    settings.update_state(pult_model=forced or "")   # без пульта (Colab) — метку стираем
+
     log("\n=== 4️⃣ СКАЧИВАНИЕ С HUGGINGFACE ===")
     for section, dest, min_mb in [
         ("CHECKPOINTS", p.checkpoints, 10),
@@ -390,11 +422,10 @@ def sync(fooocus_dir, drive_base=None, hf_token=None):
         log(f"⚠️ Чекпоинтов нет! Будет {default_model} (если его нет — Fooocus ругнётся)")
 
     # авто-модель запоминаем, а config.txt собираем вместе с твоими настройками (sud/settings.py)
-    from sud import settings
     settings.update_state(auto_model=default_model)
     cfg = settings.apply()
-    log(f"✅ config.txt собран: модель {cfg.get('default_model')}"
-        f"{' (задана в настройках)' if cfg.get('default_model') != default_model else ''}")
+    why = " (из пульта)" if forced else " (задана в настройках)" if cfg.get("default_model") != default_model else ""
+    log(f"✅ config.txt собран: модель {cfg.get('default_model')}{why}")
     return default_model
 
 
