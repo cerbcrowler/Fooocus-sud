@@ -61,12 +61,22 @@ def ensure(path):
         try:
             q = urllib.parse.urlencode({"path": entry["rel"]})
             req = urllib.request.Request(f"{courier}/file?{q}", headers={"X-Drive-Token": token})
-            with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as f:
-                while True:
-                    chunk = r.read(1 << 20)
-                    if not chunk:
-                        break
-                    f.write(chunk)
+            deadline = time.time() + 900
+            while True:
+                # 202 — Мегабот кладёт LoRA на полку R2; потом переадресация на ссылку Cloudflare
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    if r.status == 202:
+                        if time.time() > deadline:
+                            raise TimeoutError("Мегабот так и не выложил LoRA на полку")
+                        time.sleep(3)
+                        continue
+                    with open(tmp, "wb") as f:
+                        while True:
+                            chunk = r.read(1 << 20)
+                            if not chunk:
+                                break
+                            f.write(chunk)
+                break
             if os.path.getsize(tmp) != entry["size"]:
                 raise IOError(f"размер {os.path.getsize(tmp)} вместо {entry['size']}")
             os.replace(tmp, real)

@@ -77,16 +77,27 @@ def drive_tree(sub):
         raise
 
 
-def drive_get(rel, dest):
+def drive_get(rel, dest, wait=1800):
+    """Файл через курьер. Крупное (окружение, LoRA) Мегабот кладёт на полку R2: пока кладёт — 202 «подожди»,
+    потом переадресация на одноразовую ссылку Cloudflare (urllib идёт по ней сам)."""
     q = urllib.parse.urlencode({"path": rel})
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     tmp = dest + ".part"
-    with _req("GET", f"file?{q}", timeout=120) as r, open(tmp, "wb") as f:
-        while True:
-            chunk = r.read(1 << 20)
-            if not chunk:
-                break
-            f.write(chunk)
+    deadline = time.time() + wait
+    while True:
+        with _req("GET", f"file?{q}", timeout=120) as r:
+            if r.status == 202:
+                if time.time() > deadline:
+                    raise TimeoutError(f"Мегабот так и не выложил {rel} на полку")
+                time.sleep(5)
+                continue
+            with open(tmp, "wb") as f:
+                while True:
+                    chunk = r.read(1 << 20)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+        break
     os.replace(tmp, dest)
 
 
