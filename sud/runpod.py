@@ -213,6 +213,26 @@ def _watch_ready(port):
         time.sleep(5)
 
 
+# ---------- то, что в Colab есть «из коробки» ----------
+
+def _ensure_system():
+    """Утилиты, на которые рассчитан код Colab (ss, pgrep, ssh, zstd), и huggingface_hub для моделей."""
+    import shutil
+    import subprocess
+    need = {"ss": "iproute2", "pgrep": "procps", "ssh": "openssh-client", "zstd": "zstd"}
+    missing = sorted({pkg for cmd, pkg in need.items() if not shutil.which(cmd)})
+    if missing:
+        stage("tools", "ставлю " + " ".join(missing))
+        subprocess.run("apt-get -qq update > /dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get -qq install -y "
+                       + " ".join(missing) + " > /dev/null 2>&1", shell=True, check=True)
+    try:
+        import huggingface_hub  # noqa: F401
+    except ImportError:
+        stage("tools", "ставлю huggingface_hub")
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check",
+                        "huggingface_hub"], check=True)
+
+
 # ---------- секреты Colab → env ----------
 
 def _secrets_from_env():
@@ -242,6 +262,7 @@ def main(vps_host="128.140.12.50", port=7865):
         if not (COURIER and TOKEN):
             raise RuntimeError("нет SUD_COURIER / SUD_DRIVE_TOKEN — под запущен не из пульта")
         os.makedirs("/content", exist_ok=True)   # пути Colab (скрипты запуска, лог, venv)
+        _ensure_system()
         _secrets_from_env()
         pull()
         threading.Thread(target=sync_loop, args=(_snapshot(),), daemon=True).start()
