@@ -80,7 +80,7 @@ def drive_get(rel, dest):
     q = urllib.parse.urlencode({"path": rel})
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     tmp = dest + ".part"
-    with _req("GET", f"file?{q}", timeout=300) as r, open(tmp, "wb") as f:
+    with _req("GET", f"file?{q}", timeout=120) as r, open(tmp, "wb") as f:
         while True:
             chunk = r.read(1 << 20)
             if not chunk:
@@ -94,12 +94,29 @@ def drive_bundle(sub, dest_dir):
     import tarfile
     q = urllib.parse.urlencode({"path": sub})
     tmp = "/tmp/bundle.tar"
-    with _req("GET", f"bundle?{q}", timeout=900) as r, open(tmp, "wb") as f:
-        while True:
-            chunk = r.read(1 << 20)
-            if not chunk:
-                break
-            f.write(chunk)
+    deadline, tries = time.time() + 900, 0
+    while True:
+        # 202 = Мегабот ещё собирает архив → переспросить. Сеть RunPod молча рвёт молчащие соединения (~1 мин),
+        # поэтому никаких долгих ожиданий ответа: таймаут 120 с и повтор (17.12 под висел 15 мин)
+        try:
+            with _req("GET", f"bundle?{q}", timeout=120) as r:
+                if r.status == 202:
+                    if time.time() > deadline:
+                        raise TimeoutError("Мегабот так и не собрал архив")
+                    time.sleep(5)
+                    continue
+                with open(tmp, "wb") as f:
+                    while True:
+                        chunk = r.read(1 << 20)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+            break
+        except (OSError, urllib.error.URLError) as e:
+            tries += 1
+            if tries >= 3 or isinstance(e, urllib.error.HTTPError):
+                raise
+            print(f"⚠️ архив {sub}: {e} — повтор", flush=True)
     os.makedirs(dest_dir, exist_ok=True)
     with tarfile.open(tmp) as t:
         names = [m for m in t.getmembers() if m.isfile() and not m.name.startswith(("/", "..")) and "/../" not in m.name]
