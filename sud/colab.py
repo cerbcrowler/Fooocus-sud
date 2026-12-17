@@ -35,12 +35,12 @@ def sh(cmd, check=False):
 
 
 def _secret(name):
-    """Секрет Colab или None, если его нет / нет доступа."""
+    """Секрет Colab или None, если его нет / нет доступа. Вне Colab (под RunPod) — из переменных окружения."""
     try:
         from google.colab import userdata
         return userdata.get(name)
     except Exception:
-        return None
+        return os.environ.get(name) or None
 
 
 # ---------- ячейка 2: Drive + модели ----------
