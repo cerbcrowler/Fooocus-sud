@@ -5,7 +5,7 @@
     SUD_COURIER       https://bots.period.pp.ua/hooks/runpod/drive — курьер Google Drive (ключ Drive — только в Мегаботе)
     SUD_DRIVE_TOKEN   ключ этого пода к курьеру (умирает, когда под выключен)
     SUD_MODEL         чекпоинт из пульта (ссылка HF или имя файла, см. sud.models.pult_model) — необязательно
-    SUD_PROG_TOKEN    секретный путь информатора: GET :7866/<токен>/status → этап запуска (для пульта)
+    SUD_PROG_TOKEN    секретный путь информатора: GET :7866/<токен>/status → этап запуска + log_ago (для пульта)
     VPS_SSH_KEY_B64   ключ туннеля на VPS (тот же урезанный ключ, что в Colab: только туннель, без шелла)
     HF_TOKEN, DEEPL_API_KEY, OPENROUTER_API_KEY, FOOOCUS_USER, FOOOCUS_PASS — как секреты Colab (необязательно)
 
@@ -184,7 +184,12 @@ class _Prog(BaseHTTPRequestHandler):
         if not tok or self.path.rstrip("/") != f"/{tok}/status":
             self.send_error(404)
             return
-        body = json.dumps(state).encode()
+        out = dict(state)
+        try:   # лог Fooocus пополняется при генерации → «сколько секунд назад что-то делал» (для сторожа простоя)
+            out["log_ago"] = round(time.time() - os.path.getmtime("/content/fooocus.log"))
+        except OSError:
+            out["log_ago"] = None
+        body = json.dumps(out).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
