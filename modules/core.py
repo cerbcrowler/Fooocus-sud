@@ -87,6 +87,11 @@ class StableDiffusionModel:
                 print(f'Lora file not found: {lora_filename}')
                 continue
 
+            # Fooocus-sud: на поде RunPod LoRA с Drive — «пустышки», качаем перед первым использованием (sud/lazy.py)
+            from sud import lazy
+            if not lazy.ensure(lora_filename):
+                continue
+
             loras_to_load.append((lora_filename, weight))
 
         self.unet_with_lora = self.unet.clone() if self.unet is not None else None

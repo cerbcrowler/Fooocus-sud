@@ -41,7 +41,8 @@ COURIER = os.environ.get("SUD_COURIER", "").rstrip("/")
 TOKEN = os.environ.get("SUD_DRIVE_TOKEN", "")
 LOCAL = paths.PROJECT
 PULL = ("links.txt", "settings/", "wildcards/")                       # что берём с Drive по файлу
-BUNDLES = ("models/embeddings",)                                      # а это — одним архивом (собирает Мегабот)
+BUNDLES = ("models/embeddings", "models/loras")                      # одним архивом (у loras — без .safetensors)
+LAZY = "models/loras"                                                 # .safetensors отсюда — пустышки, качаются по требованию
 PUSH = ("links.txt", "settings/", "wildcards/")                       # что отдаём обратно (= что курьер разрешает)
 SYNC_EVERY = 10
 PROG_PORT = 7866
@@ -170,6 +171,24 @@ def pull():
                 list(ex.map(one, fs))
             n = len(fs)
         stage("drive", f"{sub}: {n} файлов архивом за {time.time() - t:.0f} с")
+    lazy_placeholders()
+
+
+def lazy_placeholders():
+    """LoRA с Drive: пустышки (0 байт) с теми же именами и папками + реестр для sud/lazy.py."""
+    from sud import lazy
+    files = [f for f in drive_tree(LAZY) if f["path"].endswith(".safetensors") and f.get("size")]
+    reg = {}
+    for f in files:
+        full = os.path.join(LOCAL, f["path"])
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        if not os.path.exists(full):
+            open(full, "wb").close()
+        reg[os.path.realpath(full)] = {"rel": f["path"], "size": f["size"]}
+    with open(lazy.REGISTRY, "w", encoding="utf-8") as fh:
+        json.dump(reg, fh, ensure_ascii=False)
+    gb = sum(f["size"] for f in files) / 2**30
+    stage("drive", f"LoRA: {len(files)} шт ({gb:.0f} ГБ) — скачаются при первой генерации с ними")
 
 
 # ---------- 2. обратно на Drive ----------
