@@ -40,7 +40,8 @@ from sud import paths  # noqa: E402
 COURIER = os.environ.get("SUD_COURIER", "").rstrip("/")
 TOKEN = os.environ.get("SUD_DRIVE_TOKEN", "")
 LOCAL = paths.PROJECT
-PULL = ("links.txt", "settings/", "wildcards/", "models/embeddings/")   # что берём с Drive при старте
+PULL = ("links.txt", "settings/", "wildcards/")                       # что берём с Drive по файлу
+BUNDLES = ("models/embeddings",)                                      # а это — одним архивом (собирает Мегабот)
 PUSH = ("links.txt", "settings/", "wildcards/")                       # что отдаём обратно (= что курьер разрешает)
 SYNC_EVERY = 10
 PROG_PORT = 7866
@@ -88,6 +89,25 @@ def drive_get(rel, dest):
     os.replace(tmp, dest)
 
 
+def drive_bundle(sub, dest_dir):
+    """Папка одним tar-архивом от Мегабота → распаковать в dest_dir. → число файлов."""
+    import tarfile
+    q = urllib.parse.urlencode({"path": sub})
+    tmp = "/tmp/bundle.tar"
+    with _req("GET", f"bundle?{q}", timeout=900) as r, open(tmp, "wb") as f:
+        while True:
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk)
+    os.makedirs(dest_dir, exist_ok=True)
+    with tarfile.open(tmp) as t:
+        names = [m for m in t.getmembers() if m.isfile() and not m.name.startswith(("/", "..")) and "/../" not in m.name]
+        t.extractall(dest_dir, members=names)
+    os.remove(tmp)
+    return len(names)
+
+
 def drive_put(rel, full):
     q = urllib.parse.urlencode({"path": rel})
     with open(full, "rb") as f:
@@ -122,6 +142,17 @@ def pull():
     with ThreadPoolExecutor(16) as ex:
         total = sum(ex.map(one, files))
     stage("drive", f"с Drive: {len(files)} файлов, {total / 2**20:.0f} МБ за {time.time() - t:.0f} с")
+    for sub in BUNDLES:
+        t = time.time()
+        try:
+            n = drive_bundle(sub, os.path.join(LOCAL, sub))
+        except Exception as e:   # архив не вышел — по одному файлу (медленно, но надёжно)
+            print(f"⚠️ архив {sub} не получился ({e}) — беру по одному файлу", flush=True)
+            fs = drive_tree(sub)
+            with ThreadPoolExecutor(16) as ex:
+                list(ex.map(one, fs))
+            n = len(fs)
+        stage("drive", f"{sub}: {n} файлов архивом за {time.time() - t:.0f} с")
 
 
 # ---------- 2. обратно на Drive ----------
@@ -255,6 +286,30 @@ def _secrets_from_env():
             os.chmod(path, 0o600)
 
 
+def restore_venv():
+    """Готовое окружение Python из Colab (Drive: cache/venv-fooocus-<код>.tar.zst) — вместо сборки с нуля.
+    Пути на поде как в Colab (/content/venv-fooocus), поэтому архив подходит как есть. Нет архива — соберётся."""
+    from sud import colab
+    py = f"{colab.VENV}/bin/python"
+    if os.path.exists(py):
+        return
+    name = f"venv-fooocus-{colab._venv_cache_key()}.tar.zst"
+    rel = f"cache/{name}"
+    stage("venv", f"беру готовое окружение с Drive ({name})")
+    t = time.time()
+    tmp = "/workspace/venv.tar.zst"
+    try:
+        drive_get(rel, tmp)
+    except urllib.error.HTTPError as e:
+        stage("venv", f"готового окружения на Drive нет ({e.code}) — соберу с нуля")
+        return
+    mb = os.path.getsize(tmp) / 2**20
+    ok = colab._restore_venv(tmp) and colab._venv_healthy(py)
+    os.remove(tmp)
+    stage("venv", f"окружение с Drive: {mb:.0f} МБ за {time.time() - t:.0f} с" if ok
+          else "архив окружения не завёлся — соберу с нуля")
+
+
 def main(vps_host="128.140.12.50", port=7865):
     threading.Thread(target=lambda: ThreadingHTTPServer(("0.0.0.0", PROG_PORT), _Prog).serve_forever(),
                      daemon=True).start()
@@ -274,7 +329,8 @@ def main(vps_host="128.140.12.50", port=7865):
         stage("tunnel", "туннель на VPS → colab.period.pp.ua")
         colab.tunnel(vps_host, port=port)
         threading.Thread(target=_watch_ready, args=(port,), daemon=True).start()
-        stage("venv", "окружение Python + запуск Fooocus")
+        restore_venv()
+        stage("launch", "запуск Fooocus")
         return colab.launch(port)
     except Exception as e:
         stage("error", f"{type(e).__name__}: {e}")
