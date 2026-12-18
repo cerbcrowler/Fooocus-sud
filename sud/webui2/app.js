@@ -25,6 +25,10 @@
 
     // ---------- состояние ----------
     let SRV = null;                                   // ответ /state
+    // где работает Fooocus — для надписей: под RunPod (из пульта Мегабота) или Colab
+    const HOST = () => SRV && SRV.host === 'pod'
+        ? { name: 'под', of: 'пода', in: 'на поде', from: 'с пода', start: 'при старте пода' }
+        : { name: 'Colab', of: 'Colab', in: 'в Colab', from: 'из Colab', start: 'при старте Colab' };
     let U = Object.assign({                           // выбор пользователя
         prompt: '', negative: '', showNeg: false, model: null, loras: null, sampler: null, scheduler: null,
         steps: -1, cfg: 1, sharpness: 2, aspect: null, image_number: 1, output_format: 'png', performance: null,
@@ -959,7 +963,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
               <button class="btn-s acc" data-sc="gen"${SC.busy ? ' disabled' : ''}>${SC.busy === 'gen' ? '⏳ думаю…' : '✨ сгенерировать'}</button>
               <select data-sc-model title="Модель OpenRouter (🆓 — бесплатные)">${models}</select>
               <button class="btn-s${SC.instr ? ' on' : ''}" data-sc="instr" title="Инструкция, по которой нейронка пишет ${isL ? 'локации' : 'свет'}">инструкция ✎</button></div>
-            ${L.has_key === false ? '<div class="pe-err">Нет ключа OpenRouter на Colab — секрет OPENROUTER_API_KEY подхватится после перезапуска ячейки Colab. Вручную заполнять можно.</div>' : ''}
+            ${L.has_key === false ? (SRV && SRV.host === 'pod' ? '<div class="pe-err">Нет ключа OpenRouter на поде — пульт его пока не передаёт. Вручную заполнять можно.</div>' : '<div class="pe-err">Нет ключа OpenRouter на Colab — секрет OPENROUTER_API_KEY подхватится после перезапуска ячейки Colab. Вручную заполнять можно.</div>') : ''}
             ${SC.instr ? `<div class="sc-instr"><textarea data-sc-instr rows="8">${esc((L.instr || {})[E.kind] || '')}</textarea>
                 <div class="sbtns"><button class="btn-s acc" data-sc="instr-save">сохранить инструкцию</button><button class="btn-s" data-sc="instr-reset" title="Вернуть стандартную">по умолчанию</button><span class="dim">ответ — JSON с полями name, ${isL ? 'prompt, ' : ''}light, negative, note</span></div></div>` : ''}
             ${SC.err ? `<div class="pe-err">${esc(SC.err)}</div>` : ''}
@@ -1109,7 +1113,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         const stars = items.filter((i) => i.autoload), starSize = stars.reduce((a, i) => a + (i.size || 0), 0);
         const st = (it) => {
             if (it.status === 'downloading') { const p = it.size ? Math.round(it.done / it.size * 100) : 0; return `<div class="mm-st dl">⬇ ${p}%${it.speed ? ' · ' + Math.round(it.speed / 1048576) + ' МБ/с' : ''}<span class="mm-pg"><i style="width:${p}%"></i></span></div>`; }
-            if (it.status === 'local') return `<span class="mm-st ${it.current ? 'cur' : 'ok'}">${it.current ? (isL ? '▶ в слоте' : '▶ текущая') : it.drive ? '☁ с Drive' : '✓ в Colab'}</span>`;
+            if (it.status === 'local') return `<span class="mm-st ${it.current ? 'cur' : 'ok'}">${it.current ? (isL ? '▶ в слоте' : '▶ текущая') : it.drive ? '☁ с Drive' : '✓ ' + HOST().in}</span>`;
             if (it.status === 'error') return `<span class="mm-st err" title="${esc(it.error)}">⚠ ошибка</span>`;
             return '<span class="mm-st no">не загружена</span>';
         };
@@ -1118,7 +1122,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             if (it.status === 'local' && !it.current) b.push(isL ? `<button class="btn-s acc" data-mm-use="${esc(it.file)}" title="Добавить в свободный слот LoRA">＋ в слот</button>` : `<button class="btn-s acc" data-mm-use="${esc(it.file)}" title="Сделать моделью для генерации">▶ включить</button>`);
             if ((it.status === 'none' || it.status === 'error') && it.url) b.push(`<button class="btn-s acc" data-mm-op="download" data-k="${k}">⬇ скачать</button>`);
             if (it.status === 'downloading') b.push(`<button class="btn-s" data-mm-op="cancel" data-k="${k}">✕ отмена</button>`);
-            if (it.status === 'local' && !it.drive) b.push(`<button class="btn-s danger${MM.sure === 'del:' + k ? ' sure' : ''}" data-mm-del="${k}" title="Удалить файл из Colab (в каталоге ссылка останется)">${MM.sure === 'del:' + k ? 'точно?' : '🗑'}</button>`);
+            if (it.status === 'local' && !it.drive) b.push(`<button class="btn-s danger${MM.sure === 'del:' + k ? ' sure' : ''}" data-mm-del="${k}" title="Удалить файл ${HOST().from} (в каталоге ссылка останется)">${MM.sure === 'del:' + k ? 'точно?' : '🗑'}</button>`);
             if (it.url) b.push(`<button class="btn-s${MM.more === mmKey(it) ? ' on' : ''}" data-mm-more="${k}" title="Название, категория, заметка, убрать из каталога">⋯</button>`);
             return b.join('');
         };
@@ -1129,21 +1133,21 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
                 <label>Название <input type="text" data-mm-f="title" value="${esc(it.title)}" placeholder="${esc(it.file)}"></label>
                 <label>Категория <select data-mm-f="category">${D.categories.map((c) => `<option value="${esc(c)}"${c === it.category ? ' selected' : ''}>${esc(c || 'Без категории')}</option>`).join('')}</select></label>
                 <label class="wide">Заметка <input type="text" data-mm-f="note" value="${esc(it.note || '')}" placeholder="например: мой основной, для аниме…"></label>
-                <button class="btn-s danger${MM.sure === 'rm:' + k ? ' sure' : ''}" data-mm-rm="${k}" title="Строка исчезнет из links.txt; файл в Colab (если есть) останется">${MM.sure === 'rm:' + k ? 'точно убрать?' : 'убрать из каталога'}</button></div>`;
+                <button class="btn-s danger${MM.sure === 'rm:' + k ? ' sure' : ''}" data-mm-rm="${k}" title="Строка исчезнет из links.txt; файл ${HOST().in} (если есть) останется">${MM.sure === 'rm:' + k ? 'точно убрать?' : 'убрать из каталога'}</button></div>`;
         };
         const rows = list.map((it) => `<div class="mm-r${it.current ? ' cur' : ''}" data-k="${esc(mmKey(it))}" data-cat="${esc(it.category == null ? OUTC : it.category)}">
               ${it.url ? '<span class="mm-grip" title="Потяни: поменять порядок или перенести на категорию слева">⋮⋮</span>' : '<span></span>'}
-              ${it.url ? `<button class="mm-star${it.autoload ? ' on' : ''}" data-mm-star="${esc(mmKey(it))}" title="${it.autoload ? 'Качается при старте Colab — клик, чтобы не качать' : 'Качать при старте Colab'}">${it.autoload ? '★' : '☆'}</button>` : '<span class="mm-star none" title="Файла нет в каталоге links.txt">·</span>'}
+              ${it.url ? `<button class="mm-star${it.autoload ? ' on' : ''}" data-mm-star="${esc(mmKey(it))}" title="${it.autoload ? 'Качается ' + HOST().start + ' — клик, чтобы не качать' : 'Качать ' + HOST().start}">${it.autoload ? '★' : '☆'}</button>` : '<span class="mm-star none" title="Файла нет в каталоге links.txt">·</span>'}
               <div class="mm-t"><b>${esc(it.title)}</b>${it.category ? `<span class="mm-cat">${esc(it.category)}</span>` : ''}<small>${esc(it.file)}${it.note ? ' · ' + esc(it.note) : ''}</small></div>
               ${st(it)}<span class="mm-sz">${gbS(it.size)}</span><div class="mm-a">${acts(it)}</div></div>${more(it)}`).join('');
-        const disk = D.disk ? `<span class="mm-disk" title="Свободно ${gbS(D.disk.total - D.disk.used)}">диск Colab <span class="mb"><i style="width:${Math.round(D.disk.used / D.disk.total * 100)}%" class="${D.disk.used / D.disk.total > 0.9 ? 'hi' : ''}"></i></span> ${gbS(D.disk.used)} / ${gbS(D.disk.total)}</span>` : '';
+        const disk = D.disk ? `<span class="mm-disk" title="Свободно ${gbS(D.disk.total - D.disk.used)}">диск ${HOST().of} <span class="mb"><i style="width:${Math.round(D.disk.used / D.disk.total * 100)}%" class="${D.disk.used / D.disk.total > 0.9 ? 'hi' : ''}"></i></span> ${gbS(D.disk.used)} / ${gbS(D.disk.total)}</span>` : '';
         box.innerHTML = `<div class="mm-top"><b>📦 Модели</b>
               <span class="seg">${[['CHECKPOINTS', 'Чекпоинты'], ['LORAS', 'LoRA']].map(([k, t]) => `<button class="${MM.kind === k ? 'on' : ''}" data-mm-kind="${k}">${t}${MM.kind === k ? ' · ' + items.length : ''}</button>`).join('')}</span>
               <span class="sp"></span>${disk}<button class="btn-s" data-mm-refresh title="Перечитать каталог и папки">⟳</button></div>
             <div class="mm-body"><div class="mm-side">${cats.map(([k, t]) => `<button class="mm-c${MM.cat === k ? ' on' : ''}" data-mm-cat="${esc(k)}"><span>${esc(t)}</span><small>${cnt(k)}</small></button>`).join('')}
                 ${MM.newCat ? '<input type="text" class="mm-newcat" placeholder="Название, Enter">' : '<button class="mm-c add" data-mm-newcat>＋ категория</button>'}</div>
               <div class="mm-main"><div class="mm-tools"><input type="text" class="mm-q" placeholder="Поиск по названию, файлу, заметке" value="${esc(MM.q)}">
-                <span class="seg">${[['all', 'Все'], ['local', 'В Colab'], ['star', '★ при старте'], ['dl', 'Качаются']].map(([k, t]) => `<button class="${MM.filter === k ? 'on' : ''}" data-mm-filter="${k}">${t}</button>`).join('')}</span>
+                <span class="seg">${[['all', 'Все'], ['local', HOST().name === 'под' ? 'На поде' : 'В Colab'], ['star', '★ при старте'], ['dl', 'Качаются']].map(([k, t]) => `<button class="${MM.filter === k ? 'on' : ''}" data-mm-filter="${k}">${t}</button>`).join('')}</span>
                 <button class="btn-s acc" data-mm-add>＋ по ссылке</button></div>
                 ${MM.adding ? `<div class="mm-add"><input type="text" data-mm-a="url" placeholder="Ссылка на файл: https://huggingface.co/…/resolve/main/…safetensors или Civitai">
                   <input type="text" data-mm-a="title" placeholder="Название (необязательно)">
@@ -1152,7 +1156,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
                   <button class="btn-s acc" data-mm-addgo>Добавить</button><button class="btn-s" data-mm-add>Отмена</button></div>` : ''}
                 ${MM.msg ? `<div class="mm-msg">${esc(MM.msg)}</div>` : ''}
                 <div class="mm-list">${rows || '<div class="hint" style="padding:12px">Ничего не нашлось</div>'}</div>
-                <div class="mm-foot"><span>При старте Colab грузится: <b>${stars.length}</b> · ${gbS(starSize)}</span><span title="${esc(D.catalog)}">каталог: ${esc(String(D.catalog).split('/').slice(-2).join('/'))}</span></div></div></div>`;
+                <div class="mm-foot"><span>${HOST().start[0].toUpperCase() + HOST().start.slice(1)} грузится: <b>${stars.length}</b> · ${gbS(starSize)}</span><span title="${esc(D.catalog)}">каталог: ${esc(String(D.catalog).split('/').slice(-2).join('/'))}</span></div></div></div>`;
         const nc = $('.mm-newcat'); if (nc) nc.focus();
     }
     const mmFind = (k) => MM.data.items.find((it) => mmKey(it) === k);
@@ -1331,10 +1335,10 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         const bar = (u, t) => `<span class="mb"><i style="width:${Math.min(100, Math.round(u / t * 100))}%" class="${u / t > 0.9 ? 'hi' : ''}"></i></span>`;
         const parts = [];
         if (s.vram_total) parts.push(`<span title="${esc(s.gpu || 'GPU')}: занято ${gb(s.vram_used)} из ${gb(s.vram_total)} ГБ видеопамяти">VRAM ${bar(s.vram_used, s.vram_total)} ${gb(s.vram_used)}/${gb(s.vram_total)}</span>`);
-        if (s.ram_total) parts.push(`<span title="Память машины Colab: ${gb(s.ram_used)} из ${gb(s.ram_total)} ГБ">RAM ${bar(s.ram_used, s.ram_total)} ${gb(s.ram_used)}/${gb(s.ram_total)}</span>`);
+        if (s.ram_total) parts.push(`<span title="Память машины ${HOST().of}: ${gb(s.ram_used)} из ${gb(s.ram_total)} ГБ">RAM ${bar(s.ram_used, s.ram_total)} ${gb(s.ram_used)}/${gb(s.ram_total)}</span>`);
         if (s.uptime) {
             const h = Math.floor(s.uptime / 3600), m = Math.floor(s.uptime % 3600 / 60), warn = s.uptime > 10 * 3600;
-            parts.push(`<span class="${warn ? 'warn' : ''}" title="Сколько работает машина Colab. Бесплатный Colab отключает сессию максимум через ~12 ч (и раньше — при простое)${warn ? '. Скоро может отключить — сохрани нужное!' : ''}">⏱ ${h} ч ${String(m).padStart(2, '0')} мин</span>`);
+            parts.push(`<span class="${warn ? 'warn' : ''}" title="${HOST().name === 'под' ? 'Сколько работает под. Пульт Мегабота выключит его, если долго не рисовать (и по лимиту часов)' : 'Сколько работает машина Colab. Бесплатный Colab отключает сессию максимум через ~12 ч (и раньше — при простое)' + (warn ? '. Скоро может отключить — сохрани нужное!' : '')}">⏱ ${h} ч ${String(m).padStart(2, '0')} мин</span>`);
         }
         el.innerHTML = parts.join('');
     }
@@ -1363,7 +1367,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             <span class="mn">${esc(g.name)}</span><span class="sz">${mbStr(g.mb)}</span>${st[g.status]}</label>`).join('');
         const need = D.groups.filter((g) => sel.has(g.id) && g.status !== 'done').length;
         $('#sett').innerHTML = `<div class="sett-grid">
-          <div class="card"><div class="ch"><b>Модели: скачать при запуске Colab</b><span class="sub">отмечено ${mbStr(selMb)}</span></div><div class="body">
+          <div class="card"><div class="ch"><b>Модели: скачать ${HOST().start.replace('при старте', 'при запуске')}</b><span class="sub">отмечено ${mbStr(selMb)}</span></div><div class="body">
             <div class="hint">Качаются в фоне сразу после запуска, генерации не мешают. Без галочки модель скачается при первом использовании.</div>
             <div class="mlist">${groups}</div>
             <div class="sbtns"><button class="btn-s acc" data-pf-now${need ? '' : ' disabled'} title="Скачать отмеченные, которых ещё нет">⬇ скачать отмеченное сейчас${need ? ` (${need})` : ''}</button>
@@ -1443,7 +1447,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         setProgress(0, 'Перезапуск Fooocus…');
         let down = false; const t0 = Date.now();
         const tick = async () => {
-            if (Date.now() - t0 > 300000) { ST.msg = '⚠️ Fooocus долго не поднимается — загляни в Colab'; settRender(); return; }
+            if (Date.now() - t0 > 300000) { ST.msg = '⚠️ Fooocus долго не поднимается — загляни ' + (HOST().name === 'под' ? 'в пульт Мегабота' : 'в Colab'); settRender(); return; }
             try { const r = await fetch(API + 'state', { cache: 'no-store' }); if (r.ok && down) { location.reload(); return; } if (!r.ok) down = true; }
             catch (e) { down = true; }
             setTimeout(tick, 2500);
@@ -1909,7 +1913,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             renderSys();
             return true;
         } catch (e) {
-            const st = $('#st-conn'); st.className = 'st bad'; st.lastElementChild.textContent = 'движок недоступен — Colab запущен?';
+            const st = $('#st-conn'); st.className = 'st bad'; st.lastElementChild.textContent = (HOST().name === 'под' ? 'движок недоступен — под запущен?' : 'движок недоступен — Colab запущен?');
             if (SRV) SRV.sys = null; renderSys();
             return false;
         }

@@ -639,6 +639,7 @@ def _state():
     n = _named
     lora_ctrls = n.get("loras") or []
     return {
+        "host": "pod" if os.environ.get("SUD_DRIVE_TOKEN") else "colab",   # где работает: под RunPod или Colab
         "models": _catalog_order(C.model_filenames),
         "loras": C.lora_filenames,
         "lora_slots": len(lora_ctrls) // 3,

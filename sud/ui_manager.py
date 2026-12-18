@@ -27,6 +27,11 @@ KINDS = {
 }
 
 
+# где работает Fooocus — для надписей: под RunPod (пульт Мегабота) или Colab
+HOST = "с пода" if os.environ.get("SUD_DRIVE_TOKEN") else "из Colab"
+HOST_IN = "на поде" if os.environ.get("SUD_DRIVE_TOKEN") else "в Colab"
+
+
 def _on_drive(path):
     """Файл (или ссылка на него) физически лежит на Google Drive — удалять из менеджера нельзя."""
     try:
@@ -155,11 +160,11 @@ def run(cmd, current_model=None):
             fname = cmd.get("file", "")
             full = os.path.normpath(os.path.join(_folder(kind), fname))
             if fname and _on_drive(full):
-                msg = "⚠️ Этот файл лежит на Google Drive — удаляй его там, а не из Colab"
+                msg = f"⚠️ Этот файл лежит на Google Drive — удаляй его там, а не {HOST}"
             elif fname and full.startswith(os.path.normpath(_folder(kind))) and os.path.lexists(full):
                 os.remove(full)
                 jobs.forget(url)
-                msg = f"🗑 Удалено из Colab: {os.path.basename(fname)}"
+                msg = f"🗑 Удалено {HOST}: {os.path.basename(fname)}"
                 fx["refresh"] = True
         elif op == "autoload":
             cat.set_autoload(url, bool(cmd.get("on")))
@@ -178,7 +183,7 @@ def run(cmd, current_model=None):
             msg = f"Перенесено в «{cmd.get('category') or 'Без категории'}»"
         elif op == "remove":
             cat.remove(url)
-            msg = "Убрано из каталога (файл в Colab, если был, остался)"
+            msg = f"Убрано из каталога (файл {HOST_IN}, если был, остался)"
         elif op == "add_category":
             if cmd.get("category", "").strip():
                 cat.add_category(kind, cmd["category"])
