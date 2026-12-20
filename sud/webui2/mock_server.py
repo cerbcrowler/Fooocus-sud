@@ -49,7 +49,8 @@ STATE = {
 
 
 EMB = {"folder": "/content/drive/MyDrive/FOOOCUS-SUD/models/embeddings", "message": "", "recent": ["skin_detail"],
-       "items": [{"name": n, "folder": f, "neg": neg, "neg_auto": True, "fav": fav, "sdxl": sd, "thumb": None}
+       "items": [{"name": n, "folder": f, "neg": neg, "neg_auto": True, "fav": fav, "sdxl": sd, "thumb": None,
+                  "tags": [], "note": "", "weight": 1.0}
                  for n, f, neg, fav, sd in [
                      ("skin_detail", "DETAILERS", False, True, True), ("eyes_hd", "DETAILERS", False, False, True),
                      ("unaestheticXL", "!MAIN-NEGS", True, True, True), ("negativeXL_D", "!MAIN-NEGS", True, False, True),
@@ -267,6 +268,19 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "presets": L})
         if p == "/sud/api/embeddings":
             it = next((x for x in EMB["items"] if x["name"] == body.get("name")), None)
+            op = body.get("op")
+            for x in EMB["items"]:
+                if op == "fav" and x["name"] in (body.get("names") or []):
+                    x["fav"] = bool(body.get("on"))
+                if op == "tag" and x["name"] in (body.get("names") or []):
+                    t = " ".join(str(body.get("tag", "")).split()).lower()
+                    x["tags"] = [y for y in x["tags"] if y != t] + ([t] if body.get("on") else [])
+                if op == "rename_tag" and body.get("tag") in x["tags"]:
+                    new = " ".join(str(body.get("new", "")).split()).lower()
+                    x["tags"] = list(dict.fromkeys(new if y == body["tag"] else y for y in x["tags"] if new or y != body["tag"]))
+            if it and op == "meta":
+                it.update(tags=list(dict.fromkeys(" ".join(str(t).split()).lower() for t in body.get("tags") or [] if str(t).strip())),
+                          note=str(body.get("note") or "").strip(), weight=round(float(body.get("weight", 1)), 2))
             if it and body.get("op") == "fav":
                 it["fav"] = bool(body.get("on"))
             if it and body.get("op") == "neg":

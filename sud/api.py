@@ -24,7 +24,8 @@
     POST /sud/api/settings        {values: {...}} — сохранить (sud/settings.py → Drive, config.txt)
     POST /sud/api/restart         перезапустить Fooocus (/content/restart_fooocus.sh, как кнопка в ⚙️ классического)
     POST /sud/api/prefetch        {groups: [...]} — скачать эти модели сейчас, в фоне (sud/prefetch.py)
-    GET  /sud/api/embeddings      эмбеддинги (папки, превью, избранное…), POST {op: fav|neg|used} — изменить
+    GET  /sud/api/embeddings      эмбеддинги (папки, превью, избранное, теги…), POST {op: fav|neg|used|tag|meta|rename_tag}
+    GET  /sud/api/embeddings/preview?name=  большая картинка-превью эмбеддинга (для карточки)
 
 Генерация идёт через ту же очередь, что кнопка Generate (modules.async_worker.async_tasks).
 Аргументы AsyncTask собираются из значений по умолчанию всех полей Gradio (ctrls) + того, что
@@ -947,7 +948,7 @@ def _routes(app):
         return JSONResponse({"ok": True, "presets": store.load()})
 
     async def embeddings(request: Request):
-        """GET — список (как панель 🧬 в классическом), POST {op: fav|neg|used, name, on} — изменить."""
+        """GET — список (как панель 🧬 в классическом), POST {op: fav|neg|used|tag|meta|rename_tag, …} — изменить."""
         from sud import ui_embeddings as E
         import asyncio
         if request.method == "POST":
@@ -956,6 +957,26 @@ def _routes(app):
         else:
             out = await asyncio.get_event_loop().run_in_executor(None, E.state)
         return Response(out, media_type="application/json")
+
+    async def embedding_preview(name: str = ""):
+        import asyncio
+        from PIL import Image
+        from sud import ui_embeddings as E
+
+        def make():
+            path = E.preview_file(name)
+            if not path:
+                return None
+            with Image.open(path) as im:
+                im = im.convert("RGB")
+                im.thumbnail((768, 768))
+                buf = io.BytesIO()
+                im.save(buf, "JPEG", quality=88)
+            return buf.getvalue()
+        data = await asyncio.get_event_loop().run_in_executor(None, make)
+        if data is None:
+            return Response(status_code=404)
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
 
     async def to_index():
         return RedirectResponse("/sud/")
@@ -987,6 +1008,7 @@ def _routes(app):
     app.add_api_route("/sud/api/presets/order", presets_order, methods=["POST"])
     app.add_api_route("/sud/api/presets", presets_edit, methods=["POST"])
     app.add_api_route("/sud/api/embeddings", embeddings, methods=["GET", "POST"])
+    app.add_api_route("/sud/api/embeddings/preview", embedding_preview, methods=["GET"])
     # наши маршруты — первыми, чтобы общие маршруты Gradio их не перехватили
     ours = [r for r in app.router.routes if getattr(r, "path", "").startswith("/sud")]
     for r in ours:

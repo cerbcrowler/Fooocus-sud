@@ -2,8 +2,8 @@
 
 Список — файлы в models/embeddings (туда ссылками подключены папки с Drive, см. sud/paths.py).
 Превью — картинка с тем же именем рядом с эмбеддингом (.jpeg/.jpg/.png/.webp, в т.ч. «имя.preview.png»),
-уменьшается до миниатюры и отдаётся как data-URI. Избранное, недавние и ручные пометки «негативный» —
-в FOOOCUS-SUD/settings/embeddings.json.
+уменьшается до миниатюры и отдаётся как data-URI. Избранное, недавние, ручные пометки «негативный»,
+🏷 теги, заметки и вес по умолчанию — в FOOOCUS-SUD/settings/embeddings.json.
 
 SDXL или нет: у SDXL-эмбеддингов в .safetensors есть ключи clip_g/clip_l (читаем только заголовок файла).
 """
@@ -14,6 +14,7 @@ import json
 import os
 import re
 import struct
+import threading
 
 import gradio as gr
 
@@ -25,6 +26,8 @@ EXTS = (".safetensors", ".pt", ".bin")
 PREVIEW_EXTS = (".preview.png", ".preview.jpeg", ".preview.jpg", ".jpeg", ".jpg", ".png", ".webp")
 NEG_RE = re.compile(r"neg|unaesthetic|bad[_-]?|worst|lowres|ugly|easynegative|deformed", re.I)
 RECENT_MAX = 10
+TAG_MAX = 40          # длина тега
+NOTE_MAX = 2000
 # кэш превью и SDXL-проверки: чтение с Drive медленное (~1 с на файл), поэтому храним в памяти
 # и в файле рядом с Fooocus (переживает перезапуски Fooocus в пределах сессии Colab)
 CACHE_FILE = os.path.join(FOOOCUS_DIR, "sud_embeddings_cache.json")
@@ -36,6 +39,7 @@ except Exception:
 _thumbs = {tuple(k.split("|", 1)): v for k, v in _disk.get("thumbs", {}).items()}
 _kinds = {tuple(k.split("|", 1)): v for k, v in _disk.get("kinds", {}).items()}
 _dirty = False
+_lock = threading.Lock()   # запросы панели идут из разных потоков — чтение-правка-запись по одному
 
 
 def _key(path):
@@ -70,7 +74,22 @@ def _load_store():
     data.setdefault("favorites", [])
     data.setdefault("recent", [])
     data.setdefault("negative", {})
+    data.setdefault("tags", {})      # имя → [тег, …]
+    data.setdefault("notes", {})     # имя → заметка
+    data.setdefault("weights", {})   # имя → вес по умолчанию (нет записи — 1.0)
     return data
+
+
+def _tag(t):
+    return " ".join(str(t or "").split()).lower()[:TAG_MAX]
+
+
+def _set_tags(store, name, tags):
+    tags = list(dict.fromkeys(t for t in map(_tag, tags) if t))
+    if tags:
+        store["tags"][name] = tags
+    else:
+        store["tags"].pop(name, None)
 
 
 def _save_store(data):
@@ -170,6 +189,9 @@ def _items(store):
                 "neg": bool(NEG_RE.search(name)) if neg is None else bool(neg),
                 "neg_auto": neg is None,
                 "fav": name in store["favorites"],
+                "tags": store["tags"].get(name, []),
+                "note": store["notes"].get(name, ""),
+                "weight": store["weights"].get(name, 1.0),
                 "sdxl": _is_sdxl(full),
                 "thumb": (lambda p: _thumb(p) if p else None)(_preview(full)),
             })
@@ -186,6 +208,11 @@ def state(msg=""):
 
 
 def apply(payload):
+    with _lock:
+        return _apply(payload)
+
+
+def _apply(payload):
     try:
         cmd = json.loads(payload or "{}")
     except ValueError:
@@ -193,13 +220,41 @@ def apply(payload):
     op, name = cmd.get("op", "state"), cmd.get("name", "")
     store = _load_store()
     changed = True
-    if op == "fav":
-        if cmd.get("on") and name not in store["favorites"]:
-            store["favorites"].append(name)
-        elif not cmd.get("on") and name in store["favorites"]:
-            store["favorites"].remove(name)
+    if op == "fav":            # {name, on} или {names: [...], on}
+        for n in cmd.get("names") or [name]:
+            if cmd.get("on") and n not in store["favorites"]:
+                store["favorites"].append(n)
+            elif not cmd.get("on") and n in store["favorites"]:
+                store["favorites"].remove(n)
     elif op == "neg":
         store["negative"][name] = bool(cmd.get("on"))
+    elif op == "tag":          # {names: [...], tag, on} — повесить/снять тег у нескольких сразу
+        t = _tag(cmd.get("tag"))
+        if not t:
+            return state("пустой тег")
+        for n in cmd.get("names") or []:
+            have = store["tags"].get(n, [])
+            _set_tags(store, n, have + [t] if cmd.get("on") else [x for x in have if x != t])
+    elif op == "meta":         # {name, tags, note, weight} — из карточки эмбеддинга
+        _set_tags(store, name, cmd.get("tags") or [])
+        note = str(cmd.get("note") or "").strip()[:NOTE_MAX]
+        if note:
+            store["notes"][name] = note
+        else:
+            store["notes"].pop(name, None)
+        try:
+            w = round(min(max(float(cmd.get("weight", 1.0)), 0.0), 3.0), 2)
+        except (TypeError, ValueError):
+            w = 1.0
+        if w == 1.0:
+            store["weights"].pop(name, None)
+        else:
+            store["weights"][name] = w
+    elif op == "rename_tag":   # {tag, new} — во всех эмбеддингах; new пустой — удалить тег
+        old, new = _tag(cmd.get("tag")), _tag(cmd.get("new"))
+        for n, have in list(store["tags"].items()):
+            if old in have:
+                _set_tags(store, n, [new if x == old else x for x in have])
     elif op == "used":
         store["recent"] = [name] + [r for r in store["recent"] if r != name]
         store["recent"] = store["recent"][:RECENT_MAX]
@@ -211,6 +266,15 @@ def apply(payload):
         except OSError as e:
             return state(f"Не удалось сохранить: {e}")
     return state()
+
+
+def preview_file(name):
+    """Полная картинка-превью эмбеддинга по имени (для карточки) → путь | None."""
+    for root, _, files in os.walk(EMB_DIR):
+        for f in files:
+            if f.endswith(EXTS) and os.path.splitext(f)[0] == name:
+                return _preview(os.path.join(root, f))
+    return None
 
 
 def warm_up():

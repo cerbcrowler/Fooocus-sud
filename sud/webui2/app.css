@@ -446,4 +446,37 @@ circle.pj:hover { stroke: var(--yel); stroke-width: 3; }
 .em-t:hover .em-star, .em-t:hover .em-flip, .em-star.on { opacity: 1; }
 .em-star.on { color: #fabd2f; }
 .em-hint { margin-top: 8px; }
+.em-top .em-sort { width: auto; font-size: 12px; padding: 2px 6px; }
+.em-info { position: absolute; top: 3px; right: 49px; width: 20px; height: 20px; border-radius: 6px; border: 0; background: rgba(29,32,33,.6); color: #ebdbb2;
+  font: italic 700 12px/20px Georgia, serif; padding: 0; opacity: 0; }
+.em-t:hover .em-info { opacity: 1; }
+.em-star:hover, .em-flip:hover, .em-info:hover { color: #fabd2f; }
+@media (hover: none) { .em-star, .em-flip, .em-info { opacity: .85; } }
+.em-tg { font-size: 9.5px; color: var(--dim); padding: 0 6px 4px; margin-top: -3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.em-b.w { top: auto; bottom: 24px; left: auto; right: 4px; background: rgba(69,133,136,.9); }
+.em-t.picked { border: 2px solid var(--yel); }
+.em-pick { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--yel); color: #282828; font-size: 12px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; }
+.em-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; margin-bottom: 8px; }
+.em-tags .pill i { font-style: normal; color: var(--dim2); font-size: 10.5px; }
+.em-mgr { background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 8px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
+.em-mgr-r { display: flex; gap: 6px; align-items: center; }
+.em-mgr-r input { flex: 1; min-width: 0; font-size: 12px; }
+.em-mgr-r i { font-style: normal; color: var(--dim2); font-size: 11px; min-width: 28px; text-align: right; }
+.em-selbar { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; padding: 6px 8px; border-radius: 9px; background: var(--card); border: 1px solid var(--yel); }
+.em-selbar .em-bulk-tag { width: 140px; font-size: 12px; }
+.em-selbar .sp, .em-card-go .sp { flex: 1; }
+.em-card { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.em-card-img { background: var(--bg); border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; min-height: 200px; font-size: 40px; }
+.em-card-img img { width: 100%; height: auto; display: block; }
+.em-card-f { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 12.5px; }
+.em-card-h { display: flex; align-items: center; gap: 6px; word-break: break-all; font-size: 14px; }
+.em-card-h .em-b { position: static; }
+.em-card-b { display: flex; flex-wrap: wrap; gap: 6px; }
+.em-card-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.em-card-tags .pill button { border: 0; background: none; color: inherit; padding: 0 0 0 4px; font-size: 13px; line-height: 1; cursor: pointer; }
+.em-card-tags .em-card-tag { flex: 1; min-width: 120px; font-size: 12px; }
+.em-card-f code { font-size: 11.5px; background: var(--bg); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+.em-card-go { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 700px) { .em-card { grid-template-columns: 1fr; } .em-card-img { max-height: 260px; } .em-card-img img { max-height: 260px; width: auto; } }
 @media (max-width: 700px) { .em-body { grid-template-columns: 1fr; } .em-side { flex-direction: row; flex-wrap: wrap; border-right: 0; max-height: 90px; } }

@@ -1634,11 +1634,15 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
     document.addEventListener('dragover', (e) => { if (e.target.closest && e.target.closest('#viewer') && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
 
     // ---------- 🧬 эмбеддинги (данные — /sud/api/embeddings = sud/ui_embeddings.py) ----------
-    const EM = { data: null, open: false, filter: 'all', q: '', folder: U.emFolder || 'all', caret: null, loading: false };
+    const EM = { data: null, open: false, filter: 'all', q: '', folder: U.emFolder || 'all', caret: null, loading: false,
+        tags: [], notag: false, sort: U.emSort || 'name', sel: null, card: null, draft: null, tagMgr: false };
+    const emW = (w) => (w == null ? 1 : +w);
+    const emTok = (it, w) => (emW(w) === 1 ? `embedding:${it.name}` : `(embedding:${it.name}:${emW(w)})`);
+    const emPost = (body) => api('embeddings', body).then((d) => { EM.data = d; renderEm(); }).catch((e) => flash('⚠️ ' + e.message));
     const reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const tokRe = (n) => new RegExp(`\\(?embedding:${reEsc(n)}(?![\\w.-])(?::[\\d.]+)?\\)?`, 'i');
     const emIn = (it) => tokRe(it.name).test($(it.neg ? '#negative' : '#prompt').value);
-    function emToggle(it, atCaret) {
+    function emToggle(it, atCaret, w) {
         const ta = $(it.neg ? '#negative' : '#prompt');
         if (it.neg && !U.showNeg) { U.showNeg = true; $('#neg-row').hidden = false; $('#chip-neg').classList.add('on'); }
         let v = ta.value;
@@ -1646,7 +1650,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             v = v.replace(new RegExp(`\\s*\\(?embedding:${reEsc(it.name)}(?![\\w.-])(?::[\\d.]+)?\\)?\\s*,?`, 'i'), ' ')
                 .replace(/\s{2,}/g, ' ').replace(/^\s*,\s*/, '').replace(/,\s*,/g, ',').trim().replace(/,$/, '').trim();
         } else {
-            const tok = `embedding:${it.name}`;
+            const tok = emTok(it, w === undefined ? it.weight : w);
             if (atCaret && !it.neg && EM.caret !== null && EM.caret <= v.length) {
                 const a = v.slice(0, EM.caret), b = v.slice(EM.caret);
                 const pre = a && !/[\s,(]$/.test(a) ? ', ' : (a && !/\s$/.test(a) ? ' ' : ''), post = b && !/^[\s,)]/.test(b) ? ', ' : '';
@@ -1679,25 +1683,103 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             else if (EM.folder === '__root') { pool = D.items.filter((i) => !i.folder); title = 'Без папки'; }
             else if (EM.folder !== 'all') { pool = D.items.filter((i) => under(i, EM.folder)); title = EM.folder; }
         }
-        const list = pool.filter((it) => (EM.filter === 'all' || (EM.filter === 'pos' && !it.neg) || (EM.filter === 'neg' && it.neg)) && (!ql || it.name.toLowerCase().includes(ql)));
+        const hit = (it) => (EM.filter === 'all' || (EM.filter === 'pos' && !it.neg) || (EM.filter === 'neg' && it.neg))
+            && (!ql || it.name.toLowerCase().includes(ql) || (it.note || '').toLowerCase().includes(ql) || (it.tags || []).some((t) => t.includes(ql)));
+        const base = pool.filter(hit);
+        EM.tags = EM.tags.filter((t) => D.items.some((i) => (i.tags || []).includes(t)));
+        const list = base.filter((it) => (EM.notag ? !(it.tags || []).length : EM.tags.every((t) => (it.tags || []).includes(t))));
+        const nm = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+        const SORTS = { name: nm, fav: (a, b) => (b.fav - a.fav) || nm(a, b), untagged: (a, b) => ((a.tags || []).length ? 1 : 0) - ((b.tags || []).length ? 1 : 0) || nm(a, b) };
+        list.sort(SORTS[EM.sort] || nm);
         const row = (k, t, n, d = 0) => `<button class="em-f${EM.folder === k ? ' on' : ''}" data-em-folder="${esc(k)}" style="padding-left:${8 + d * 12}px"><span>${esc(t)}</span><i>${n}</i></button>`;
         const side = row('all', 'Все', D.items.length) + row('rec', 'Недавние', D.recent.filter((n) => byName[n]).length) + row('fav', '★ Избранное', D.items.filter((i) => i.fav).length)
             + tree.map((f) => row(f, '📁 ' + f.split('/').pop(), D.items.filter((i) => under(i, f)).length, f.split('/').length - 1)).join('')
             + (D.items.some((i) => !i.folder) ? row('__root', 'Без папки', D.items.filter((i) => !i.folder).length) : '');
         const tiles = list.map((it) => {
-            const used = emIn(it);
-            return `<div class="em-t${used ? ' used' : ''}${it.sdxl === false ? ' dim' : ''}" data-em="${esc(it.name)}" title="${esc(it.name)}${it.folder ? '\n📁 ' + esc(it.folder) : ''}${used ? '\nуже в промпте — клик уберёт' : ''}">
+            const used = emIn(it), picked = EM.sel && EM.sel.has(it.name), tg = it.tags || [];
+            const tip = `${it.name}${it.folder ? '\n📁 ' + it.folder : ''}${tg.length ? '\n🏷 ' + tg.join(', ') : ''}${it.note ? '\n📝 ' + it.note : ''}${EM.sel ? '' : used ? '\nуже в промпте — клик уберёт' : ''}`;
+            return `<div class="em-t${used ? ' used' : ''}${picked ? ' picked' : ''}${it.sdxl === false ? ' dim' : ''}" data-em="${esc(it.name)}" title="${esc(tip)}">
                 <div class="em-img">${it.thumb ? `<img src="${it.thumb}" alt="" loading="lazy">` : '🧬'}</div><div class="em-n">${esc(it.name)}</div>
+                ${tg.length ? `<div class="em-tg">${esc(tg.join(' · '))}</div>` : ''}
                 ${it.neg ? '<span class="em-b neg">neg</span>' : ''}${it.sdxl === false ? '<span class="em-b sd">SD1.5</span>' : ''}${used ? '<span class="em-b in">в промпте</span>' : ''}
-                <button class="em-star${it.fav ? ' on' : ''}" data-em-fav="${esc(it.name)}" title="Избранное">★</button>
-                <button class="em-flip" data-em-neg="${esc(it.name)}" title="${it.neg ? 'Сделать позитивным' : 'Сделать негативным'}">±</button></div>`;
+                ${emW(it.weight) !== 1 ? `<span class="em-b w">×${emW(it.weight)}</span>` : ''}${picked ? '<span class="em-pick">✓</span>' : ''}
+                ${EM.sel ? '' : `<button class="em-star${it.fav ? ' on' : ''}" data-em-fav="${esc(it.name)}" title="Избранное">★</button>
+                <button class="em-flip" data-em-neg="${esc(it.name)}" title="${it.neg ? 'Сделать позитивным' : 'Сделать негативным'}">±</button>
+                <button class="em-info" data-em-info="${esc(it.name)}" title="Карточка: теги, заметка, вес">i</button>`}</div>`;
         }).join('');
+        const allTags = emAllTags();
+        const tcount = (t) => base.filter((i) => (i.tags || []).includes(t)).length;
+        const tagBar = allTags.length || EM.tagMgr ? `<div class="em-tags">🏷 ${allTags.map((t) => `<button class="pill${EM.tags.includes(t) ? ' on' : ''}" data-em-tag="${esc(t)}">${esc(t)} <i>${tcount(t)}</i></button>`).join('')}
+            <button class="pill${EM.notag ? ' on' : ''}" data-em-notag title="Ещё без единого тега">без тегов <i>${base.filter((i) => !(i.tags || []).length).length}</i></button>
+            <button class="pill tool${EM.tagMgr ? ' on' : ''}" data-em-tagmgr title="Переименовать или удалить теги">✎ теги</button></div>` : '';
+        const mgr = EM.tagMgr ? `<div class="em-mgr">${allTags.length ? allTags.map((t) => `<div class="em-mgr-r"><input type="text" value="${esc(t)}" data-em-ren="${esc(t)}" title="Новое имя — Enter"><i>${D.items.filter((i) => (i.tags || []).includes(t)).length}</i>
+                <button class="btn-s danger" data-em-deltag="${esc(t)}" title="Снять этот тег со всех эмбеддингов">🗑</button></div>`).join('') : '<div class="hint">Тегов пока нет</div>'}
+            <div class="hint">Переименуй и нажми Enter. Если ввести имя существующего тега, они сольются в один.</div></div>` : '';
+        const selBar = EM.sel ? `<div class="em-selbar"><b>Выбрано: ${EM.sel.size}</b>
+            <button class="btn-s" data-em-selall>все видимые (${list.length})</button><button class="btn-s" data-em-selnone>снять</button>
+            <input type="text" class="em-bulk-tag" list="em-tag-list" placeholder="тег">
+            <button class="btn-s acc" data-em-bulk="tag+"${EM.sel.size ? '' : ' disabled'}>＋ повесить</button><button class="btn-s" data-em-bulk="tag-"${EM.sel.size ? '' : ' disabled'}>− снять</button>
+            <button class="btn-s" data-em-bulk="fav"${EM.sel.size ? '' : ' disabled'}>★ в избранное</button><span class="sp"></span><button class="btn-s" data-em-sel>готово</button></div>` : '';
+        const sortSel = `<select class="em-sort" title="Порядок">${[['name', 'А→Я'], ['fav', '★ сначала'], ['untagged', 'без тегов сначала']].map(([k, t]) => `<option value="${k}"${EM.sort === k ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+        const main = EM.card ? emCard() : `${tagBar}${mgr}<div class="em-sec">${ql ? 'Найдено' : esc(title)} · ${list.length}</div>
+            <div class="em-grid">${tiles || '<div class="hint">Ничего не найдено</div>'}</div>`;
+        EM.visible = list.map((i) => i.name);
         const chips = [['all', 'Все'], ['pos', 'Позитивные'], ['neg', 'Негативные']].map(([k, t]) => `<button class="pill${EM.filter === k ? ' on' : ''}" data-em-filter="${k}">${t}</button>`).join('');
-        box.innerHTML = `<div class="em-top"><input type="text" class="em-search" placeholder="Поиск по всем папкам" value="${esc(EM.q)}">${chips}<button class="x" data-em-close title="Закрыть (Esc)">✕</button></div>
-            <div class="em-body"><div class="em-side">${side}</div><div class="em-main"><div class="em-sec">${ql ? 'Найдено' : esc(title)} · ${list.length}</div>
-            <div class="em-grid">${tiles || '<div class="hint">Ничего не найдено</div>'}</div></div></div>
-            <div class="hint em-hint">Клик — в начало промпта (негативные — в негатив) · Shift+клик — туда, где курсор · повторный клик убирает · ★ избранное · ± позитивный/негативный</div>`;
+        const keepBulk = document.activeElement && document.activeElement.matches('.em-bulk-tag') ? document.activeElement.value : null;
+        box.innerHTML = `<div class="em-top"><input type="text" class="em-search" placeholder="Поиск: имя, тег, заметка" value="${esc(EM.q)}">${chips}${sortSel}
+            <button class="btn-s${EM.sel ? ' on' : ''}" data-em-sel title="Выбрать несколько и разом повесить тег">☑ выбрать</button><button class="x" data-em-close title="Закрыть (Esc)">✕</button></div>
+            <div class="em-body"><div class="em-side">${side}</div><div class="em-main">${main}</div></div>
+            <datalist id="em-tag-list">${allTags.map((t) => `<option value="${esc(t)}">`).join('')}</datalist>
+            ${selBar || `<div class="hint em-hint">${EM.card ? 'Esc — назад к списку' : 'Клик — в начало промпта (негативные — в негатив) · Shift+клик — туда, где курсор · повторный клик убирает · i — карточка (теги, заметка, вес) · ★ избранное · ± позитивный/негативный'}</div>`}`;
         if (keepSearch) { const s = box.querySelector('.em-search'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
+        if (keepBulk !== null) { const s = box.querySelector('.em-bulk-tag'); if (s) { s.value = keepBulk; s.focus(); } }
+        if (EM.focusTag) { EM.focusTag = false; const s = box.querySelector('.em-card-tag'); if (s) s.focus(); }
+    }
+    function emAllTags() {
+        const s = new Set();
+        ((EM.data && EM.data.items) || []).forEach((i) => (i.tags || []).forEach((t) => s.add(t)));
+        return [...s].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
+    }
+    function emCard() {
+        const it = EM.data.items.find((i) => i.name === EM.card), d = EM.draft;
+        if (!it || !d) { EM.card = null; return ''; }
+        const img = it.thumb ? `<img src="${API}embeddings/preview?name=${encodeURIComponent(it.name)}" alt="" onerror="this.replaceWith('🧬')">` : '<span>🧬</span>';
+        const dirty = JSON.stringify([d.tags, d.note.trim(), emW(d.weight)]) !== JSON.stringify([it.tags || [], it.note || '', emW(it.weight)]);
+        return `<div class="em-card">
+            <div class="em-card-img">${img}</div>
+            <div class="em-card-f">
+              <div class="em-card-h"><b>${esc(it.name)}</b>${it.neg ? '<span class="em-b neg">neg</span>' : ''}${it.sdxl === false ? '<span class="em-b sd">SD1.5</span>' : ''}</div>
+              <div class="dim">${it.folder ? '📁 ' + esc(it.folder) : 'без папки'} · ${it.sdxl === true ? 'SDXL' : it.sdxl === false ? 'SD1.5 — на SDXL не работает' : 'тип не понять'}</div>
+              <div class="em-card-b"><button class="btn-s${it.fav ? ' on' : ''}" data-em-card="fav">${it.fav ? '★ в избранном' : '☆ в избранное'}</button>
+                <button class="btn-s" data-em-card="neg">${it.neg ? '± сделать позитивным' : '± сделать негативным'}</button></div>
+              <label class="sc-f"><span>🏷 Теги</span><div class="em-card-tags">${d.tags.map((t) => `<span class="pill on">${esc(t)}<button data-em-card="rmtag" data-t="${esc(t)}" title="Убрать">×</button></span>`).join('')}
+                <input type="text" class="em-card-tag" list="em-tag-list" placeholder="новый тег + Enter"></div></label>
+              <label class="sc-f"><span>📝 Заметка</span><textarea class="em-card-note" rows="3" placeholder="что делает, с чем хорош, триггер-слова">${esc(d.note)}</textarea></label>
+              <label class="sc-f"><span>⚖️ Вес по умолчанию: <output class="em-card-wv">${emW(d.weight)}</output></span>
+                <input type="range" class="em-card-w" min="0" max="2" step="0.05" value="${emW(d.weight)}"></label>
+              <div class="hint">При клике по плитке вставится <code class="em-card-tok">${esc(emTok(it, d.weight))}</code></div>
+              <div class="em-card-go"><button class="btn-s" data-em-card="back">← к списку</button><span class="sp"></span>
+                <button class="btn-s" data-em-card="insert">${emIn(it) ? 'убрать из промпта' : 'в промпт'}</button>
+                <button class="gen small" data-em-card="save"${dirty ? '' : ' disabled'}>★ сохранить</button></div></div></div>`;
+    }
+    function emCardOpen(name) {
+        const it = EM.data.items.find((i) => i.name === name);
+        if (!it) return;
+        EM.card = name; EM.draft = { tags: [...(it.tags || [])], note: it.note || '', weight: emW(it.weight) };
+        renderEm(); const m = $('#em .em-main'); if (m) m.scrollTop = 0;
+    }
+    function emCardAddTag(inp) {
+        const t = inp.value.split(/\s+/).filter(Boolean).join(' ').toLowerCase().slice(0, 40);
+        if (t && !EM.draft.tags.includes(t)) EM.draft.tags.push(t);
+        inp.value = ''; EM.focusTag = true; renderEm();
+    }
+    function emCardSync() {   // без перерисовки — чтобы не терять курсор в заметке
+        const box = $('#em'), it = EM.data.items.find((i) => i.name === EM.card), d = EM.draft;
+        if (!box || !it || !d) return;
+        const o = box.querySelector('.em-card-wv'); if (o) o.textContent = emW(d.weight);
+        const c = box.querySelector('.em-card-tok'); if (c) c.textContent = emTok(it, d.weight);
+        const dirty = JSON.stringify([d.tags, d.note.trim(), emW(d.weight)]) !== JSON.stringify([it.tags || [], it.note || '', emW(it.weight)]);
+        const b = box.querySelector('[data-em-card="save"]'); if (b) b.disabled = !dirty;
     }
     async function emOpen(v) {
         EM.open = v === undefined ? !EM.open : v;
@@ -1714,19 +1796,77 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         if (e.target.closest('#chip-em')) { emOpen(); return; }
         const box = e.target.closest('#em');
         if (!box) { if (EM.open && e.isTrusted && !e.target.closest('#prompt, #negative')) emOpen(false); return; }
-        const t = e.target.closest('[data-em-folder], [data-em-filter], [data-em-fav], [data-em-neg], [data-em-close], [data-em]');
+        const t = e.target.closest('[data-em-folder], [data-em-filter], [data-em-fav], [data-em-neg], [data-em-close], [data-em-info], [data-em-tag], [data-em-notag], [data-em-tagmgr], [data-em-deltag], [data-em-sel], [data-em-selall], [data-em-selnone], [data-em-bulk], [data-em-card], [data-em]');
         if (!t) return;
-        if (t.dataset.emClose !== undefined) { emOpen(false); return; }
-        if (t.dataset.emFolder !== undefined) { EM.folder = t.dataset.emFolder; U.emFolder = EM.folder; save(); renderEm(); return; }
+        const ds = t.dataset;
+        if (ds.emClose !== undefined) { emOpen(false); return; }
+        if (ds.emFolder !== undefined) { EM.folder = ds.emFolder; U.emFolder = EM.folder; save(); EM.card = null; renderEm(); return; }
+        if (ds.emInfo) { emCardOpen(ds.emInfo); return; }
+        if (ds.emTag) { const x = ds.emTag; EM.notag = false; EM.tags = EM.tags.includes(x) ? EM.tags.filter((y) => y !== x) : [...EM.tags, x]; renderEm(); return; }
+        if (ds.emNotag !== undefined) { EM.notag = !EM.notag; EM.tags = []; renderEm(); return; }
+        if (ds.emTagmgr !== undefined) { EM.tagMgr = !EM.tagMgr; renderEm(); return; }
+        if (ds.emDeltag) {
+            const n = EM.data.items.filter((i) => (i.tags || []).includes(ds.emDeltag)).length;
+            if (confirm(`Снять тег «${ds.emDeltag}» с ${n} эмбеддингов?`)) emPost({ op: 'rename_tag', tag: ds.emDeltag, new: '' });
+            return;
+        }
+        if (ds.emSel !== undefined) { EM.sel = EM.sel ? null : new Set(); EM.card = null; renderEm(); return; }
+        if (ds.emSelall !== undefined) { (EM.visible || []).forEach((n) => EM.sel.add(n)); renderEm(); return; }
+        if (ds.emSelnone !== undefined) { EM.sel.clear(); renderEm(); return; }
+        if (ds.emBulk) {
+            const names = [...EM.sel];
+            if (ds.emBulk === 'fav') {
+                emPost({ op: 'fav', names, on: true });
+                flash(`★ ${names.length} в избранном`); return;
+            }
+            const inp = $('#em .em-bulk-tag'), tag = inp ? inp.value.trim() : '';
+            if (!tag) { flash('Впиши тег'); if (inp) inp.focus(); return; }
+            emPost({ op: 'tag', names, tag, on: ds.emBulk === 'tag+' });
+            flash(ds.emBulk === 'tag+' ? `🏷 «${tag}» → ${names.length}` : `🏷 «${tag}» снят с ${names.length}`); return;
+        }
+        if (ds.emCard) {
+            const it = EM.data.items.find((i) => i.name === EM.card), d = EM.draft;
+            if (!it) { EM.card = null; renderEm(); return; }
+            const a = ds.emCard;
+            if (a === 'back') { EM.card = null; renderEm(); }
+            else if (a === 'rmtag') { d.tags = d.tags.filter((x) => x !== ds.t); renderEm(); }
+            else if (a === 'fav') { it.fav = !it.fav; renderEm(); emPost({ op: 'fav', name: it.name, on: it.fav }); }
+            else if (a === 'neg') { it.neg = !it.neg; renderEm(); emPost({ op: 'neg', name: it.name, on: it.neg }); }
+            else if (a === 'insert') emToggle(it, e.shiftKey, d.weight);
+            else if (a === 'save') {
+                const pend = $('#em .em-card-tag'); if (pend && pend.value.trim()) emCardAddTag(pend);
+                emPost({ op: 'meta', name: it.name, tags: d.tags, note: d.note, weight: d.weight }).then(() => flash('Сохранено'));
+            }
+            return;
+        }
         if (t.dataset.emFilter) { EM.filter = t.dataset.emFilter; renderEm(); return; }
+        if (EM.sel && t.dataset.em) { const n = t.dataset.em; EM.sel.has(n) ? EM.sel.delete(n) : EM.sel.add(n); renderEm(); return; }
         const find = (n) => EM.data.items.find((i) => i.name === n);
         if (t.dataset.emFav) { const it = find(t.dataset.emFav); it.fav = !it.fav; renderEm(); api('embeddings', { op: 'fav', name: it.name, on: it.fav }).then((d) => { EM.data = d; }).catch(() => {}); return; }
         if (t.dataset.emNeg) { const it = find(t.dataset.emNeg); it.neg = !it.neg; renderEm(); api('embeddings', { op: 'neg', name: it.name, on: it.neg }).then((d) => { EM.data = d; }).catch(() => {}); return; }
         if (t.dataset.em) emToggle(find(t.dataset.em), e.shiftKey);
     });
-    document.addEventListener('input', (e) => { if (e.target.matches && e.target.matches('.em-search')) { EM.q = e.target.value; renderEm(); } });
+    document.addEventListener('input', (e) => {
+        if (!e.target.matches) return;
+        if (e.target.matches('.em-search')) { EM.q = e.target.value; renderEm(); }
+        else if (e.target.matches('.em-card-note') && EM.draft) { EM.draft.note = e.target.value; emCardSync(); }
+        else if (e.target.matches('.em-card-w') && EM.draft) { EM.draft.weight = +e.target.value; emCardSync(); }
+    });
+    document.addEventListener('change', (e) => { if (e.target.matches && e.target.matches('.em-sort')) { EM.sort = e.target.value; U.emSort = EM.sort; save(); renderEm(); } });
+    document.addEventListener('keydown', (e) => {
+        if (!e.target.matches || e.key !== 'Enter') return;
+        if (e.target.matches('.em-card-tag')) { e.preventDefault(); if (e.target.value.trim()) emCardAddTag(e.target); }
+        else if (e.target.matches('.em-bulk-tag')) { e.preventDefault(); const b = $('#em [data-em-bulk="tag+"]'); if (b && !b.disabled) b.click(); }
+        else if (e.target.matches('[data-em-ren]')) {
+            e.preventDefault(); const old = e.target.dataset.emRen, nw = e.target.value.trim();
+            if (nw && nw.toLowerCase() !== old) emPost({ op: 'rename_tag', tag: old, new: nw }).then(() => { EM.tags = EM.tags.map((x) => (x === old ? nw.toLowerCase() : x)); renderEm(); });
+        }
+    });
     ['keyup', 'click', 'select'].forEach((ev) => document.addEventListener(ev, (e) => { if (e.target.id === 'prompt') EM.caret = e.target.selectionStart; }));
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && EM.open && $('#lb').hidden) emOpen(false); });
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || !EM.open || !$('#lb').hidden) return;
+        if (EM.card) { EM.card = null; renderEm(); } else if (EM.sel) { EM.sel = null; renderEm(); } else emOpen(false);
+    });
     document.addEventListener('keydown', (e) => {
         if (!e.target.dataset || !e.target.dataset.pe) return;
         if (e.key === 'Enter') { e.preventDefault(); peDo(PE.name == null ? 'add' : 'edit'); }
