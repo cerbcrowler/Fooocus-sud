@@ -41,7 +41,8 @@ COURIER = os.environ.get("SUD_COURIER", "").rstrip("/")
 TOKEN = os.environ.get("SUD_DRIVE_TOKEN", "")
 LOCAL = paths.PROJECT
 PULL = ("links.txt", "settings/", "wildcards/")                       # что берём с Drive по файлу
-BUNDLES = ("models/embeddings", "models/loras")                      # одним архивом (у loras — без .safetensors)
+BUNDLES = ("models/embeddings", "models/loras", "settings/lora_previews")  # одним архивом (у loras — без .safetensors)
+OPTIONAL = ("settings/lora_previews",)   # 📚 картинки каталога LoRA (Мегабот) — может ещё не быть, это не ошибка
 LAZY = "models/loras"                                                 # .safetensors отсюда — пустышки, качаются по требованию
 PUSH = ("links.txt", "settings/", "wildcards/")                       # что отдаём обратно (= что курьер разрешает)
 SYNC_EVERY = 10
@@ -159,7 +160,7 @@ def pull():
     files = []
     for sub in PULL:
         if sub.endswith("/"):
-            files += drive_tree(sub.rstrip("/"))
+            files += [f for f in drive_tree(sub.rstrip("/")) if not any(f["path"].startswith(b + "/") for b in BUNDLES)]
         else:
             files.append({"path": sub})
     os.makedirs(LOCAL, exist_ok=True)
@@ -176,6 +177,9 @@ def pull():
         try:
             n = drive_bundle(sub, os.path.join(LOCAL, sub))
         except Exception as e:   # архив не вышел — по одному файлу (медленно, но надёжно)
+            if sub in OPTIONAL:
+                print(f"ℹ️ {sub}: нет архива ({e}) — пропускаю", flush=True)
+                continue
             print(f"⚠️ архив {sub} не получился ({e}) — беру по одному файлу", flush=True)
             fs = drive_tree(sub)
             with ThreadPoolExecutor(16) as ex:
