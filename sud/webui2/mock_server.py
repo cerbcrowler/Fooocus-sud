@@ -58,6 +58,22 @@ EMB = {"folder": "/content/drive/MyDrive/FOOOCUS-SUD/models/embeddings", "messag
                      ("old_sd15_emb", "OTHER", False, False, False), ("random_emb", "", False, False, None)]]}
 
 
+LRS = {"recent": [], "catalog_at": 1797770000, "message": "", "items": [
+    {"name": n, "folder": n.rpartition("/")[0], "file": n.rpartition("/")[2][:-12], "src": src, "title": t, "version": v, "base": b, "family": fam,
+     "trained": tr, "ctags": ct, "creator": "author" if src == "civitai" else "", "likes": lk, "downloads": dl, "mid": 100 + i, "vid": 900 + i,
+     "pv": [f"ABCDEF{i:06d}_{k}.jpg" for k in range(npv)], "fav": False, "tags": [], "note": "", "weight": 1.0}
+    for i, (n, src, t, v, b, fam, tr, ct, lk, dl, npv) in enumerate([
+        ("STYLE/film_look_xl.safetensors", "civitai", "Film Look XL", "v2", "SDXL 1.0", "SDXL", ["filmlook"], ["photo", "film", "style"], 120, 4000, 3),
+        ("STYLE/watercolor_il.safetensors", "civitai", "Watercolor Dream", "Illustrious v1", "Illustrious", "Illustrious", ["watercolor", "wet paint"], ["art", "watercolor"], 50, 900, 3),
+        ("CHAR/knight_pony.safetensors", "civitai", "Armored Knight", "Pony", "Pony", "Pony", [], ["armor", "fantasy"], 10, 300, 2),
+        ("TECH/detail_slider.safetensors", "file", "detail_slider", "", "sdxl_base_v1-0", "SDXL", [], [], None, None, 0),
+        ("OLD/sd15_thing.safetensors", "file", "", "", "stable-diffusion-v1/lora", "SD1.5", [], [], None, None, 0),
+        ("mystery.safetensors", "none", "", "", "", "", [], [], None, None, 0),
+    ])]}
+LR_INFO = {"desc": "Как пользоваться:\n• вес 0.6–0.9\n• триггер filmlook\n\nЛучше всего с реалистичными моделями.", "vdesc": "Версия 2: мягче цвет.",
+           "nsfw": False, "file_tags": ["1girl", "red dress", "outdoors"], "file_base": "", "error": ""}
+
+
 SCN = [{"name": "Лофт, кирпич", "kind": "loc", "prompt": "industrial loft, exposed brick wall, large steel windows", "light": "soft window light", "negative": "", "note": "индустриальный", "preview": None},
        {"name": "Неон ночью", "kind": "light", "prompt": "", "light": "neon lights at night, magenta and cyan rim light", "negative": "daylight", "note": "киберпанк", "preview": None}]
 MMD = {"kind": "CHECKPOINTS", "categories": ["", "Реализм", "Illustrious"], "disk": {"used": 69e9, "total": 112e9}, "catalog": "/content/drive/MyDrive/FOOOCUS-SUD/links.txt", "message": "",
@@ -135,6 +151,16 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, out)
         if p == "/sud/api/embeddings":
             return self._send(200, EMB)
+        if p == "/sud/api/loras":
+            return self._send(200, LRS)
+        if p == "/sud/api/loras/info":
+            from urllib.parse import parse_qs, urlparse
+            name = parse_qs(urlparse(self.path).query).get("name", [""])[0]
+            it = next((x for x in LRS["items"] if x["name"] == name), {"pv": []})
+            return self._send(200, dict(LR_INFO, name=name, previews=[{"file": f, "prompt": f"photo of a woman, {name}, example {k}", "negative": "", "w": 832, "h": 1216}
+                                                                    for k, f in enumerate(it["pv"])]))
+        if p.startswith("/sud/api/loras/preview/"):
+            return self._send(200, _svg(sum(map(ord, p)) * 7, 600, 800), "image/svg+xml")
         if p == "/sud/api/settings":
             return self._send(200, SETT)
         if p == "/sud/api/posebank":
@@ -267,6 +293,20 @@ class H(BaseHTTPRequestHandler):
                 del L[i]
             print("presets:", op, name, body.get("new", ""))
             return self._send(200, {"ok": True, "presets": L})
+        if p == "/sud/api/loras":
+            it = next((x for x in LRS["items"] if x["name"] == body.get("name")), None)
+            op = body.get("op")
+            for x in LRS["items"]:
+                if op == "fav" and x["name"] in (body.get("names") or [body.get("name")]):
+                    x["fav"] = bool(body.get("on"))
+                if op == "tag" and x["name"] in (body.get("names") or []):
+                    t = " ".join(str(body.get("tag", "")).split()).lower()
+                    x["tags"] = [y for y in x["tags"] if y != t] + ([t] if body.get("on") else [])
+            if it and op == "meta":
+                it.update(tags=[str(t).lower() for t in body.get("tags") or []], note=body.get("note") or "", weight=float(body.get("weight", 1)))
+            if it and op == "used":
+                LRS["recent"] = [it["name"]] + [r for r in LRS["recent"] if r != it["name"]]
+            return self._send(200, LRS)
         if p == "/sud/api/embeddings/own":
             it = next((x for x in EMB["items"] if x["name"] == body.get("name")), None)
             it["own"] = {"prompt": body.get("prompt", ""), "shots": [{"img": "image/" + x["key"], "base": "image/" + x["base"] if x.get("base") else None,

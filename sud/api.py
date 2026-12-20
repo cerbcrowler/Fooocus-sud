@@ -28,6 +28,10 @@
     GET  /sud/api/embeddings/preview?name=  большая картинка-превью эмбеддинга с civitai (для карточки)
     POST /sud/api/embeddings/own  {name, prompt, full, shots: [{key, base, label}]} — сохранить свои превью (кадры из ленты)
     GET  /sud/api/embeddings/own/<папка>/<файл>   свои превью
+    GET  /sud/api/loras           📚 вкладка LoRA: файлы + каталог civitai (settings/loras.json от Мегабота) + свои метки
+    POST /sud/api/loras           {op: fav|tag|meta|rename_tag|used, …} — свои ★, теги, заметка, вес (settings/lora_meta.json)
+    GET  /sud/api/loras/info?name=        описание, промпты картинок-примеров (для карточки)
+    GET  /sud/api/loras/preview/<файл>    картинка-пример civitai (settings/lora_previews)
 
 Генерация идёт через ту же очередь, что кнопка Generate (modules.async_worker.async_tasks).
 Аргументы AsyncTask собираются из значений по умолчанию всех полей Gradio (ctrls) + того, что
@@ -1031,6 +1035,27 @@ def _routes(app):
             return Response(status_code=404)
         return FileResponse(path, headers={"Cache-Control": "max-age=604800"})
 
+    async def loras(request: Request):
+        import asyncio
+        import modules.config as C
+        from sud import lora_catalog as L
+        loop = asyncio.get_event_loop()
+        if request.method == "POST":
+            body = await request.json()
+            return JSONResponse(await loop.run_in_executor(None, L.apply, body, list(C.lora_filenames)))
+        return JSONResponse(await loop.run_in_executor(None, L.state, list(C.lora_filenames)))
+
+    async def lora_info(name: str = ""):
+        from sud import lora_catalog as L
+        return JSONResponse(L.info(name))
+
+    async def lora_preview(f: str):
+        from sud import lora_catalog as L
+        path = L.preview_path(f)
+        if not path or not os.path.isfile(path):
+            return Response(status_code=404)
+        return FileResponse(path, headers={"Cache-Control": "max-age=604800"})
+
     async def to_index():
         return RedirectResponse("/sud/")
 
@@ -1064,6 +1089,9 @@ def _routes(app):
     app.add_api_route("/sud/api/embeddings/preview", embedding_preview, methods=["GET"])
     app.add_api_route("/sud/api/embeddings/own", embedding_own_save, methods=["POST"])
     app.add_api_route("/sud/api/embeddings/own/{d}/{f}", embedding_own, methods=["GET"])
+    app.add_api_route("/sud/api/loras", loras, methods=["GET", "POST"])
+    app.add_api_route("/sud/api/loras/info", lora_info, methods=["GET"])
+    app.add_api_route("/sud/api/loras/preview/{f}", lora_preview, methods=["GET"])
     # наши маршруты — первыми, чтобы общие маршруты Gradio их не перехватили
     ours = [r for r in app.router.routes if getattr(r, "path", "").startswith("/sud")]
     for r in ours:

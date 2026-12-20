@@ -17,6 +17,7 @@
         moon: '<path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z"/>',
         chev: '<path d="M6 9l6 6l6 -6"/>',
         scenes: '<path d="M15 8h.01"/><path d="M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12z"/><path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5"/><path d="M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3"/>',
+        loras: '<path d="M12 4l-8 4l8 4l8 -4l-8 -4"/><path d="M4 12l8 4l8 -4"/><path d="M4 16l8 4l8 -4"/>',
         models: '<path d="M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12l0 9"/><path d="M12 12l-8 -4.5"/>',
         poses: '<path d="M11 4a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M7 21l3 -4"/><path d="M16 21l-2 -4l-3 -3l1 -6"/><path d="M6 12l2 -3l4 -1l3 3l3 1"/>',
         settings: '<path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065z"/><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/>',
@@ -225,8 +226,8 @@
             <div class="w"><input type="range" data-lora-w="${i}" min="${S.lora_min}" max="${S.lora_max}" step="0.1" value="${w}"><output>${(+w).toFixed(1)}</output></div></div>`).join('');
         html += card('loras', '<b>LoRA</b>', `${U.loras.filter((l) => l[0]).length} из ${S.lora_slots}`,
             `<div class="pills" data-kind="loras">${lp}${peTools('loras')}</div>${peBox('loras')}<div class="loras">${rows}</div>${U.loras.length < S.lora_slots
-                ? '<button class="add" data-act="lora-add">＋ Добавить LoRA</button>'
-                : `<div class="add full" title="Больше слотов: ⚙️ Настройки классического интерфейса → «Слотов LoRA»">Все ${S.lora_slots} слота заняты · убери лишнюю ✕ или добавь слотов в ⚙️ Настройках</div>`}`);
+                ? '<div class="lr-addrow"><button class="add" data-act="lora-add">＋ Добавить LoRA</button><button class="add" data-view="loras" title="Вкладка LoRA: описания, триггер-слова, примеры с civitai">📚 каталог</button></div>'
+                : `<div class="add full" title="Больше слотов: ⚙️ Настройки классического интерфейса → «Слотов LoRA»">Все ${S.lora_slots} слота заняты · убери лишнюю ✕ или добавь слотов в ⚙️ Настройках</div><button class="add" data-view="loras" style="margin-top:5px">📚 каталог LoRA</button>`}`);
         // Разрешение
         const ars = S.aspects.map((a) => {
             const [w, h] = arOf(a), g = gcd(w, h), k = 18 / Math.max(w, h);
@@ -2103,12 +2104,242 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         document.querySelectorAll('.nv[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
         $('#v-create').hidden = v !== 'create'; $('#v-gallery').hidden = v !== 'gallery'; $('#v-settings').hidden = v !== 'settings';
         $('#v-poses').hidden = v !== 'poses'; $('#v-models').hidden = v !== 'models'; $('#v-scenes').hidden = v !== 'scenes';
+        $('#v-loras').hidden = v !== 'loras';
+        if (v === 'loras') lrLoad();
         if (v === 'scenes') scLoad().then(renderScenes);
         if (v === 'models') mmLoad();
         if (v === 'poses') renderBank();
         document.querySelector('.main').classList.toggle('wide', ['settings', 'poses', 'models', 'scenes'].includes(v));   // справа карточки не нужны
         if (v === 'settings') settOpen();
     }
+
+    // ---------- 📚 вкладка LoRA (данные — /sud/api/loras = sud/lora_catalog.py; каталог civitai собирает Мегабот) ----------
+    const LR = { data: null, loading: false, q: '', folder: U.lrFolder || 'all', fam: 'all', tags: [], notag: false, sort: U.lrSort || 'name',
+        sel: null, card: null, draft: null, info: null, view: 0, tagMgr: false, visible: [] };
+    const CIVITAI = 'https://civitai.red';
+    const FAMS = [['all', 'Все'], ['SDXL', 'SDXL'], ['Pony', 'Pony'], ['Illustrious', 'Illustrious'], ['other', '⚠️ другие'], ['none', '❔ неизвестно']];
+    const famOk = (f) => ['SDXL', 'Pony', 'Illustrious'].includes(f);
+    const famBadge = (it) => it.family ? `<span class="lr-fam ${famOk(it.family) ? 'ok' : 'warn'}" title="${esc(it.base)}${famOk(it.family) ? '' : ' — к SDXL-моделям не подойдёт'}">${esc(it.family)}</span>` : '';
+    const lrTitle = (it) => it.title || it.file;
+    const lrPv = (f) => `${API}loras/preview/${encodeURIComponent(f)}`;
+    const inSlot = (n) => (U.loras || []).some((l) => l[1] === n);
+    const lrPost = (body) => api('loras', body).then((d) => { LR.data = d; renderLoras(); }).catch((e) => flash('⚠️ ' + e.message));
+    async function lrLoad(force) {
+        if (LR.loading || (LR.data && !force)) { renderLoras(); return; }
+        LR.loading = true; renderLoras();
+        try { LR.data = await api('loras'); } catch (e) { LR.data = null; LR.err = e.message; }
+        LR.loading = false; renderLoras();
+    }
+    function lrToSlot(it, w) {
+        if (inSlot(it.name)) { U.loras = U.loras.filter((l) => l[1] !== it.name); save(); renderRight(); flash('Убрал из слота'); renderLoras(); return; }
+        const i = U.loras.findIndex((l) => l[1] === 'None');
+        if (i < 0 && U.loras.length >= SRV.lora_slots) { flash(`Все ${SRV.lora_slots} слотов заняты — убери лишнюю справа`); return; }
+        const e = [true, it.name, w === undefined ? +(it.weight == null ? 1 : it.weight) : +w];
+        if (i >= 0) U.loras[i] = e; else U.loras.push(e);
+        U.loraRecent = [it.name].concat((U.loraRecent || []).filter((x) => x !== it.name)).slice(0, 12);
+        save(); renderRight(); flash('LoRA в слоте'); renderLoras();
+        api('loras', { op: 'used', name: it.name }).then((d) => { LR.data = d; }).catch(() => {});
+    }
+    const wordRe = (w) => new RegExp(`(^|,)\\s*${reEsc(w)}\\s*(?=,|$)`, 'i');
+    const inPrompt = (w) => wordRe(w).test($('#prompt').value);
+    function promptWord(w) {   // триггер-слово: нет в промпте — в начало, есть — убрать
+        const ta = $('#prompt'); let v = ta.value;
+        if (wordRe(w).test(v)) v = v.replace(wordRe(w), '$1').replace(/^\s*,\s*/, '').replace(/,\s*,/g, ',').trim().replace(/,$/, '').trim();
+        else v = v.trim() ? `${w}, ${v.replace(/^\s+/, '')}` : w;
+        ta.value = v; U.prompt = v; save(); renderLoras();
+    }
+    function lrAllTags() {
+        const s = new Set(); ((LR.data && LR.data.items) || []).forEach((i) => (i.tags || []).forEach((t) => s.add(t)));
+        return [...s].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
+    }
+    function renderLoras() {
+        const box = $('#lr'); if (!box || $('#v-loras').hidden) return;
+        if (!LR.data) { box.innerHTML = `<div class="hint" style="padding:16px">${LR.loading ? 'Загружаю LoRA…' : 'Не получилось загрузить: ' + esc(LR.err || '')}</div>`; return; }
+        const keep = document.activeElement && document.activeElement.matches('.lr-search');
+        const D = LR.data, ql = LR.q.trim().toLowerCase(), byName = Object.fromEntries(D.items.map((i) => [i.name, i]));
+        const folders = [...new Set(D.items.flatMap((i) => { const p = (i.folder || '').split('/').filter(Boolean); return p.map((_, k) => p.slice(0, k + 1).join('/')); }))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
+        const under = (it, f) => it.folder === f || (it.folder || '').startsWith(f + '/');
+        if (!['all', 'rec', 'fav', 'slot', '__root'].includes(LR.folder) && !folders.includes(LR.folder)) LR.folder = 'all';
+        let pool = D.items, title = 'Все';
+        if (!ql) {
+            if (LR.folder === 'rec') { pool = D.recent.map((n) => byName[n]).filter(Boolean); title = 'Недавние'; }
+            else if (LR.folder === 'fav') { pool = D.items.filter((i) => i.fav); title = '★ Избранное'; }
+            else if (LR.folder === 'slot') { pool = D.items.filter((i) => inSlot(i.name)); title = 'В слотах'; }
+            else if (LR.folder === '__root') { pool = D.items.filter((i) => !i.folder); title = 'Без папки'; }
+            else if (LR.folder !== 'all') { pool = D.items.filter((i) => under(i, LR.folder)); title = LR.folder; }
+        }
+        const famHit = (it) => LR.fam === 'all' || (LR.fam === 'other' ? it.family && !famOk(it.family) : LR.fam === 'none' ? !it.family : it.family === LR.fam);
+        const hay = (it) => [it.name, it.title, it.version, it.note, it.creator, ...(it.tags || []), ...(it.ctags || []), ...(it.trained || [])].join(' ').toLowerCase();
+        const words = ql.split(/\s+/).filter(Boolean);
+        const base = pool.filter((it) => famHit(it) && words.every((w) => hay(it).includes(w)));
+        LR.tags = LR.tags.filter((t) => D.items.some((i) => (i.tags || []).includes(t)));
+        const list = base.filter((it) => (LR.notag ? !(it.tags || []).length : LR.tags.every((t) => (it.tags || []).includes(t))));
+        const nm = (a, b) => lrTitle(a).localeCompare(lrTitle(b), undefined, { sensitivity: 'base', numeric: true });
+        const SORTS = { name: nm, fav: (a, b) => (b.fav - a.fav) || nm(a, b), pop: (a, b) => (b.downloads || 0) - (a.downloads || 0) || nm(a, b),
+            untagged: (a, b) => ((a.tags || []).length ? 1 : 0) - ((b.tags || []).length ? 1 : 0) || nm(a, b) };
+        list.sort(SORTS[LR.sort] || nm);
+        LR.visible = list.map((i) => i.name);
+        const row = (k, t, n, d = 0) => `<button class="em-f${LR.folder === k ? ' on' : ''}" data-lr-folder="${esc(k)}" style="padding-left:${8 + d * 12}px"><span>${esc(t)}</span><i>${n}</i></button>`;
+        const side = row('all', 'Все', D.items.length) + row('rec', 'Недавние', D.recent.length) + row('fav', '★ Избранное', D.items.filter((i) => i.fav).length)
+            + row('slot', 'В слотах', D.items.filter((i) => inSlot(i.name)).length)
+            + folders.map((f) => row(f, '📁 ' + f.split('/').pop(), D.items.filter((i) => under(i, f)).length, f.split('/').length - 1)).join('')
+            + (D.items.some((i) => !i.folder) ? row('__root', 'Без папки', D.items.filter((i) => !i.folder).length) : '');
+        const tiles = list.map((it) => {
+            const picked = LR.sel && LR.sel.has(it.name), sl = inSlot(it.name), w = it.weight == null ? 1 : +it.weight;
+            return `<div class="lr-t${sl ? ' used' : ''}${picked ? ' picked' : ''}" data-lr="${esc(it.name)}" title="${esc(it.name + (it.note ? '\n📝 ' + it.note : ''))}">
+                <div class="lr-img">${it.pv.length ? `<img src="${lrPv(it.pv[0])}" alt="" loading="lazy">` : `<span>${esc(lrTitle(it).slice(0, 1).toUpperCase())}</span>`}</div>
+                <div class="lr-n">${esc(lrTitle(it))}</div><div class="lr-s">${famBadge(it)}<span>${esc(it.title ? it.file : it.folder || '')}</span></div>
+                ${(it.tags || []).length ? `<div class="em-tg">${esc(it.tags.join(' · '))}</div>` : ''}
+                ${sl ? '<span class="em-b in">в слоте</span>' : ''}${w !== 1 ? `<span class="em-b w">×${w}</span>` : ''}${picked ? '<span class="em-pick">✓</span>' : ''}
+                ${LR.sel ? '' : `<button class="em-star${it.fav ? ' on' : ''}" data-lr-fav="${esc(it.name)}" title="Избранное">★</button>
+                <button class="lr-add" data-lr-slot="${esc(it.name)}" title="${sl ? 'Убрать из слота' : 'В слот LoRA (вес ' + w + ')'}">${sl ? '−' : '＋'}</button>`}</div>`;
+        }).join('');
+        const allTags = lrAllTags(), tcount = (t) => base.filter((i) => (i.tags || []).includes(t)).length;
+        const tagBar = allTags.length || LR.tagMgr ? `<div class="em-tags">🏷 ${allTags.map((t) => `<button class="pill${LR.tags.includes(t) ? ' on' : ''}" data-lr-tag="${esc(t)}">${esc(t)} <i>${tcount(t)}</i></button>`).join('')}
+            <button class="pill${LR.notag ? ' on' : ''}" data-lr-notag>без тегов <i>${base.filter((i) => !(i.tags || []).length).length}</i></button>
+            <button class="pill tool${LR.tagMgr ? ' on' : ''}" data-lr-tagmgr title="Переименовать или удалить теги">✎ теги</button></div>` : '';
+        const mgr = LR.tagMgr ? `<div class="em-mgr">${allTags.map((t) => `<div class="em-mgr-r"><input type="text" value="${esc(t)}" data-lr-ren="${esc(t)}" title="Новое имя — Enter"><i>${D.items.filter((i) => (i.tags || []).includes(t)).length}</i>
+            <button class="btn-s danger" data-lr-deltag="${esc(t)}" title="Снять со всех">🗑</button></div>`).join('') || '<div class="hint">Тегов пока нет</div>'}<div class="hint">Enter — переименовать; имя существующего тега — слить.</div></div>` : '';
+        const selBar = LR.sel ? `<div class="em-selbar"><b>Выбрано: ${LR.sel.size}</b><button class="btn-s" data-lr-selall>все видимые (${list.length})</button><button class="btn-s" data-lr-selnone>снять</button>
+            <input type="text" class="em-bulk-tag lr-bulk" list="lr-tag-list" placeholder="тег"><button class="btn-s acc" data-lr-bulk="tag+"${LR.sel.size ? '' : ' disabled'}>＋ повесить</button>
+            <button class="btn-s" data-lr-bulk="tag-"${LR.sel.size ? '' : ' disabled'}>− снять</button><button class="btn-s" data-lr-bulk="fav"${LR.sel.size ? '' : ' disabled'}>★ в избранное</button><span class="sp"></span><button class="btn-s" data-lr-sel>готово</button></div>` : '';
+        const chips = FAMS.map(([k, t]) => `<button class="pill${LR.fam === k ? ' on' : ''}" data-lr-fam="${k}">${t}</button>`).join('');
+        const sortSel = `<select class="em-sort lr-sort" title="Порядок">${[['name', 'А→Я'], ['fav', '★ сначала'], ['pop', 'популярные на civitai'], ['untagged', 'без тегов сначала']].map(([k, t]) => `<option value="${k}"${LR.sort === k ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+        const noCat = !D.catalog_at ? '<div class="hint lr-nocat">📚 Каталога с civitai пока нет — его собирает пульт Мегабота (RunPod → карточка Google Drive → «Каталог LoRA»). Без него видны только имена файлов.</div>' : '';
+        const main = LR.card ? lrCard() : `${noCat}${tagBar}${mgr}<div class="em-sec">${ql ? 'Найдено' : esc(title)} · ${list.length}</div><div class="lr-grid">${tiles || '<div class="hint">Ничего не найдено</div>'}</div>`;
+        const keepBulk = document.activeElement && document.activeElement.matches('.lr-bulk') ? document.activeElement.value : null;
+        box.innerHTML = `<div class="em-top"><input type="text" class="em-search lr-search" placeholder="Поиск: имя, модель, тег, триггер, заметка" value="${esc(LR.q)}">${chips}${sortSel}
+            <button class="btn-s${LR.sel ? ' on' : ''}" data-lr-sel title="Выбрать несколько и разом повесить тег">☑ выбрать</button></div>
+            <div class="em-body lr-body"><div class="em-side">${side}</div><div class="em-main lr-main">${main}</div></div>
+            <datalist id="lr-tag-list">${allTags.map((t) => `<option value="${esc(t)}">`).join('')}</datalist>
+            ${selBar || `<div class="hint em-hint">${LR.card ? 'Esc — назад к списку' : 'Клик — карточка (описание, триггер-слова, примеры) · ＋ — в слот LoRA справа · ★ избранное'}</div>`}`;
+        if (keep) { const s = box.querySelector('.lr-search'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
+        if (keepBulk !== null) { const s = box.querySelector('.lr-bulk'); if (s) { s.value = keepBulk; s.focus(); } }
+        if (LR.focusTag) { LR.focusTag = false; const s = box.querySelector('.lr-card-tag'); if (s) s.focus(); }
+    }
+    function lrCard() {
+        const it = LR.data.items.find((i) => i.name === LR.card), d = LR.draft, I = LR.info && LR.info.name === LR.card ? LR.info : null;
+        if (!it || !d) { LR.card = null; return ''; }
+        const pvs = it.pv; LR.view = Math.min(LR.view, Math.max(pvs.length - 1, 0));
+        const ex = I && I.previews[LR.view];
+        const big = pvs.length ? `<a href="${lrPv(pvs[LR.view])}" target="_blank" rel="noopener" title="Открыть крупно"><img src="${lrPv(pvs[LR.view])}" alt=""></a>` : `<span>${esc(lrTitle(it).slice(0, 1).toUpperCase())}</span>`;
+        const strip = pvs.length > 1 ? `<div class="em-views">${pvs.map((f, i) => `<button class="${i === LR.view ? 'on' : ''}" data-lr-card="view" data-i="${i}"><img src="${lrPv(f)}" alt=""></button>`).join('')}</div>` : '';
+        const exBox = ex && ex.prompt ? `<div class="lr-ex"><span class="dim">Промпт этого примера:</span><div class="lr-ex-p">${esc(ex.prompt)}</div>
+            <div class="sbtns"><button class="btn-s" data-lr-card="ex-copy">📋 скопировать</button><button class="btn-s" data-lr-card="ex-use" title="Заменит твой промпт этим">↘ в промпт</button></div></div>` : '';
+        const trig = it.trained.length ? it.trained : [];
+        const ftags = !trig.length && I ? I.file_tags : [];
+        const chip = (w) => `<button class="pill${inPrompt(w) ? ' on' : ''}" data-lr-word="${esc(w)}" title="${inPrompt(w) ? 'Убрать из промпта' : 'В начало промпта'}">${esc(w)}</button>`;
+        const sug = (it.ctags || []).filter((t) => !d.tags.includes(t.toLowerCase()));
+        const dirty = JSON.stringify([d.tags, d.note.trim(), +d.weight]) !== JSON.stringify([it.tags || [], it.note || '', +(it.weight == null ? 1 : it.weight)]);
+        const sl = inSlot(it.name), link = it.mid ? `${CIVITAI}/models/${it.mid}${it.vid ? '?modelVersionId=' + it.vid : ''}` : '';
+        const desc = I ? [I.vdesc, I.desc].filter(Boolean).join('\n\n') : '';
+        return `<div class="em-card lr-card">
+            <div class="em-card-l"><div class="em-card-img lr-card-img">${big}</div>${strip}${exBox}</div>
+            <div class="em-card-f">
+              <div class="em-card-h"><b>${esc(lrTitle(it))}</b>${it.version ? `<span class="dim">· ${esc(it.version)}</span>` : ''}</div>
+              <div class="lr-meta">${famBadge(it)}${it.base ? `<span class="dim">${esc(it.base)}</span>` : ''}${it.creator ? `<span class="dim">👤 ${esc(it.creator)}</span>` : ''}
+                ${it.downloads != null ? `<span class="dim">⬇ ${it.downloads}</span>` : ''}${it.likes != null ? `<span class="dim">👍 ${it.likes}</span>` : ''}
+                ${link ? `<a class="btn-s" href="${link}" target="_blank" rel="noopener">civitai ↗</a>` : ''}</div>
+              <div class="dim lr-path">📁 ${esc(it.name)}${it.src === 'file' ? ' · описание из самого файла' : it.src === 'none' ? ' · описания нет ни на civitai, ни в файле' : !it.src ? ' · нет в каталоге (новый файл?)' : ''}</div>
+              ${it.family && !famOk(it.family) ? `<div class="pe-err">⚠️ Это LoRA для ${esc(it.family)} — к SDXL-моделям (SDXL, Pony, Illustrious) не подойдёт.</div>` : ''}
+              <div class="em-card-b"><button class="btn-s${it.fav ? ' on' : ''}" data-lr-card="fav">${it.fav ? '★ в избранном' : '☆ в избранное'}</button>
+                <button class="btn-s${sl ? '' : ' acc'}" data-lr-card="slot">${sl ? '− убрать из слота' : `＋ в слот · вес ${+d.weight}`}</button></div>
+              ${trig.length ? `<div class="sc-f"><span>🔑 Триггер-слова <small class="dim">клик — в начало промпта, ещё клик — убрать</small></span><div class="pills">${trig.map(chip).join('')}</div></div>` : ''}
+              ${ftags.length ? `<div class="sc-f"><span>🏷 Теги обучения из файла <small class="dim">клик — в промпт</small></span><div class="pills">${ftags.slice(0, 20).map(chip).join('')}</div></div>` : ''}
+              <label class="sc-f"><span>🏷 Мои теги</span><div class="em-card-tags">${d.tags.map((t) => `<span class="pill on">${esc(t)}<button data-lr-card="rmtag" data-t="${esc(t)}" title="Убрать">×</button></span>`).join('')}
+                <input type="text" class="em-card-tag lr-card-tag" list="lr-tag-list" placeholder="новый тег + Enter"></div></label>
+              ${sug.length ? `<div class="lr-sug"><span class="dim">теги civitai:</span> ${sug.slice(0, 14).map((t) => `<button class="pill" data-lr-card="addtag" data-t="${esc(t)}" title="Взять в мои теги">+ ${esc(t)}</button>`).join('')}</div>` : ''}
+              <label class="sc-f"><span>📝 Заметка</span><textarea class="lr-card-note" rows="2" placeholder="для чего хороша, с какой моделью, какой вес">${esc(d.note)}</textarea></label>
+              <label class="sc-f"><span>⚖️ Вес по умолчанию: <output class="lr-card-wv">${+d.weight}</output> <small class="dim">— с ним LoRA встаёт в слот</small></span>
+                <input type="range" class="lr-card-w" min="${SRV ? SRV.lora_min : -2}" max="${SRV ? SRV.lora_max : 2}" step="0.05" value="${+d.weight}"></label>
+              <div class="em-card-go"><button class="btn-s" data-lr-card="back">← к списку</button><span class="sp"></span><button class="gen small" data-lr-card="save"${dirty ? '' : ' disabled'}>★ сохранить</button></div>
+              ${desc ? `<details class="lr-desc"${desc.length < 600 ? ' open' : ''}><summary>📖 Описание с civitai</summary><div>${esc(desc)}</div></details>` : I ? '' : '<div class="hint">загружаю описание…</div>'}
+            </div></div>`;
+    }
+    async function lrCardOpen(name) {
+        const it = LR.data.items.find((i) => i.name === name); if (!it) return;
+        LR.card = name; LR.view = 0; LR.draft = { tags: [...(it.tags || [])], note: it.note || '', weight: +(it.weight == null ? 1 : it.weight) };
+        renderLoras(); const m = $('#lr .lr-main'); if (m) m.scrollTop = 0;
+        try { const r = await api('loras/info?name=' + encodeURIComponent(name)); if (LR.card === name) { LR.info = r; renderLoras(); } } catch (e) { /* без описания */ }
+    }
+    function lrCardSync() {
+        const box = $('#lr'), it = LR.data && LR.data.items.find((i) => i.name === LR.card), d = LR.draft; if (!box || !it || !d) return;
+        const o = box.querySelector('.lr-card-wv'); if (o) o.textContent = +d.weight;
+        const dirty = JSON.stringify([d.tags, d.note.trim(), +d.weight]) !== JSON.stringify([it.tags || [], it.note || '', +(it.weight == null ? 1 : it.weight)]);
+        const b = box.querySelector('[data-lr-card="save"]'); if (b) b.disabled = !dirty;
+        const s = box.querySelector('[data-lr-card="slot"]'); if (s && !inSlot(it.name)) s.textContent = `＋ в слот · вес ${+d.weight}`;
+    }
+    function lrAddTag(inp) {
+        const t = inp.value.split(/\s+/).filter(Boolean).join(' ').toLowerCase().slice(0, 40);
+        if (t && !LR.draft.tags.includes(t)) LR.draft.tags.push(t);
+        inp.value = ''; LR.focusTag = true; renderLoras();
+    }
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest || !e.target.closest('#lr')) return;
+        const t = e.target.closest('[data-lr-folder], [data-lr-fam], [data-lr-fav], [data-lr-slot], [data-lr-tag], [data-lr-notag], [data-lr-tagmgr], [data-lr-deltag], [data-lr-sel], [data-lr-selall], [data-lr-selnone], [data-lr-bulk], [data-lr-card], [data-lr-word], [data-lr]');
+        if (!t) return;
+        const ds = t.dataset, find = (n) => LR.data.items.find((i) => i.name === n);
+        if (ds.lrFolder !== undefined) { LR.folder = ds.lrFolder; U.lrFolder = LR.folder; save(); LR.card = null; renderLoras(); return; }
+        if (ds.lrFam) { LR.fam = ds.lrFam; LR.card = null; renderLoras(); return; }
+        if (ds.lrFav) { const it = find(ds.lrFav); it.fav = !it.fav; renderLoras(); lrPost({ op: 'fav', name: it.name, on: it.fav }); return; }
+        if (ds.lrSlot) { lrToSlot(find(ds.lrSlot)); return; }
+        if (ds.lrWord) { promptWord(ds.lrWord); return; }
+        if (ds.lrTag) { const x = ds.lrTag; LR.notag = false; LR.tags = LR.tags.includes(x) ? LR.tags.filter((y) => y !== x) : [...LR.tags, x]; renderLoras(); return; }
+        if (ds.lrNotag !== undefined) { LR.notag = !LR.notag; LR.tags = []; renderLoras(); return; }
+        if (ds.lrTagmgr !== undefined) { LR.tagMgr = !LR.tagMgr; renderLoras(); return; }
+        if (ds.lrDeltag) { const n = LR.data.items.filter((i) => (i.tags || []).includes(ds.lrDeltag)).length; if (confirm(`Снять тег «${ds.lrDeltag}» с ${n} LoRA?`)) lrPost({ op: 'rename_tag', tag: ds.lrDeltag, new: '' }); return; }
+        if (ds.lrSel !== undefined) { LR.sel = LR.sel ? null : new Set(); LR.card = null; renderLoras(); return; }
+        if (ds.lrSelall !== undefined) { LR.visible.forEach((n) => LR.sel.add(n)); renderLoras(); return; }
+        if (ds.lrSelnone !== undefined) { LR.sel.clear(); renderLoras(); return; }
+        if (ds.lrBulk) {
+            const names = [...LR.sel];
+            if (ds.lrBulk === 'fav') { lrPost({ op: 'fav', names, on: true }); flash(`★ ${names.length} в избранном`); return; }
+            const inp = $('#lr .lr-bulk'), tag = inp ? inp.value.trim() : '';
+            if (!tag) { flash('Впиши тег'); if (inp) inp.focus(); return; }
+            lrPost({ op: 'tag', names, tag, on: ds.lrBulk === 'tag+' }); flash(ds.lrBulk === 'tag+' ? `🏷 «${tag}» → ${names.length}` : `🏷 «${tag}» снят с ${names.length}`); return;
+        }
+        if (ds.lrCard) {
+            const it = find(LR.card), d = LR.draft, a = ds.lrCard; if (!it) { LR.card = null; renderLoras(); return; }
+            if (a === 'back') { LR.card = null; renderLoras(); }
+            else if (a === 'view') { LR.view = +ds.i; renderLoras(); }
+            else if (a === 'fav') { it.fav = !it.fav; renderLoras(); lrPost({ op: 'fav', name: it.name, on: it.fav }); }
+            else if (a === 'slot') lrToSlot(it, d.weight);
+            else if (a === 'rmtag') { d.tags = d.tags.filter((x) => x !== ds.t); renderLoras(); }
+            else if (a === 'addtag') { const x = ds.t.toLowerCase(); if (!d.tags.includes(x)) d.tags.push(x); renderLoras(); }
+            else if (a === 'ex-copy' || a === 'ex-use') {
+                const ex = LR.info && LR.info.previews[LR.view]; if (!ex) return;
+                if (a === 'ex-copy') { navigator.clipboard.writeText(ex.prompt).then(() => flash('Скопировано'), () => flash('Не скопировалось')); return; }
+                if ($('#prompt').value.trim() && !confirm('Заменить твой промпт промптом примера?')) return;
+                $('#prompt').value = ex.prompt; U.prompt = ex.prompt; save(); flash('Промпт примера — в поле промпта'); renderLoras();
+            } else if (a === 'save') {
+                const pend = $('#lr .lr-card-tag'); if (pend && pend.value.trim()) lrAddTag(pend);
+                lrPost({ op: 'meta', name: it.name, tags: d.tags, note: d.note, weight: d.weight }).then(() => flash('Сохранено'));
+            }
+            return;
+        }
+        if (ds.lr) { if (LR.sel) { LR.sel.has(ds.lr) ? LR.sel.delete(ds.lr) : LR.sel.add(ds.lr); renderLoras(); } else lrCardOpen(ds.lr); }
+    });
+    document.addEventListener('input', (e) => {
+        if (!e.target.matches || !e.target.closest('#lr')) return;
+        if (e.target.matches('.lr-search')) { LR.q = e.target.value; renderLoras(); }
+        else if (e.target.matches('.lr-card-note') && LR.draft) { LR.draft.note = e.target.value; lrCardSync(); }
+        else if (e.target.matches('.lr-card-w') && LR.draft) { LR.draft.weight = +e.target.value; lrCardSync(); }
+    });
+    document.addEventListener('change', (e) => { if (e.target.matches && e.target.matches('.lr-sort')) { LR.sort = e.target.value; U.lrSort = LR.sort; save(); renderLoras(); } });
+    document.addEventListener('keydown', (e) => {
+        if (!e.target.matches || !e.target.closest || !e.target.closest('#lr')) {
+            if (e.key === 'Escape' && !$('#v-loras').hidden && $('#lb').hidden) { if (LR.card) { LR.card = null; renderLoras(); } else if (LR.sel) { LR.sel = null; renderLoras(); } }
+            return;
+        }
+        if (e.key === 'Escape') { if (LR.card) { LR.card = null; renderLoras(); } else if (LR.sel) { LR.sel = null; renderLoras(); } return; }
+        if (e.key !== 'Enter') return;
+        if (e.target.matches('.lr-card-tag')) { e.preventDefault(); if (e.target.value.trim()) lrAddTag(e.target); }
+        else if (e.target.matches('.lr-bulk')) { e.preventDefault(); const b = $('#lr [data-lr-bulk="tag+"]'); if (b && !b.disabled) b.click(); }
+        else if (e.target.matches('[data-lr-ren]')) {
+            e.preventDefault(); const old = e.target.dataset.lrRen, nw = e.target.value.trim();
+            if (nw && nw.toLowerCase() !== old) lrPost({ op: 'rename_tag', tag: old, new: nw }).then(() => { LR.tags = LR.tags.map((x) => (x === old ? nw.toLowerCase() : x)); renderLoras(); });
+        }
+    });
 
     // ---------- запуск ----------
     async function refreshState() {

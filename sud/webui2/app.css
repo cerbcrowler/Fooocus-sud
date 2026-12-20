@@ -497,3 +497,50 @@ circle.pj:hover { stroke: var(--yel); stroke-width: 3; }
 .em-card-go { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 @media (max-width: 700px) { .em-card { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .em-body { grid-template-columns: 1fr; } .em-side { flex-direction: row; flex-wrap: wrap; border-right: 0; max-height: 90px; } }
+
+/* ---------- 📚 вкладка LoRA (сетка и карточка — на основе панели 🧬) ---------- */
+.lr { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.lr .em-top .pill { white-space: nowrap; }
+.lr-body { flex: 1; min-height: 0; }
+.lr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 9px; }
+.lr-t { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; cursor: pointer; }
+.lr-t:hover { border-color: var(--line2); }
+.lr-t.used { border: 2px solid var(--acc); }
+.lr-t.picked { border: 2px solid var(--yel); }
+.lr-img { aspect-ratio: 3 / 4; background: var(--bg); display: flex; align-items: center; justify-content: center; font-size: 34px; color: var(--dim2); }
+.lr-img img { width: 100%; height: 100%; object-fit: cover; }
+.lr-n { font-size: 12px; font-weight: 600; padding: 5px 7px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lr-s { display: flex; gap: 5px; align-items: center; padding: 2px 7px 6px; font-size: 10.5px; color: var(--dim); min-width: 0; }
+.lr-s span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lr-t .em-tg { margin-top: -4px; }
+.lr-t .em-b.in { top: 4px; bottom: auto; left: 4px; }
+.lr-t .em-b.w { bottom: auto; top: 4px; right: 50px; }
+.lr-fam { flex: 0 0 auto; font-size: 9.5px; font-weight: 700; padding: 0 5px; border-radius: 4px; line-height: 1.6; }
+.lr-fam.ok { background: var(--acc-bg); color: var(--acc); }
+.lr-fam.warn { background: rgba(214,93,14,.18); color: var(--org); }
+.lr-add { position: absolute; top: 3px; right: 26px; width: 20px; height: 20px; border-radius: 6px; border: 0; background: rgba(29,32,33,.6); color: #ebdbb2;
+  font-size: 14px; line-height: 20px; padding: 0; opacity: 0; }
+.lr-t:hover .lr-add, .lr-t:hover .em-star { opacity: 1; }
+.lr-add:hover { color: #fabd2f; }
+@media (hover: none) { .lr-add { opacity: .85; } }
+.lr-nocat { margin-bottom: 8px; }
+.lr-card { grid-template-columns: minmax(0, 340px) minmax(0, 1fr); }
+.lr-card-img { min-height: 260px; }
+.lr-card-img img { cursor: zoom-in; }
+.lr-ex { font-size: 11.5px; display: flex; flex-direction: column; gap: 4px; }
+.lr-ex-p { background: var(--bg); border-radius: 7px; padding: 6px 8px; max-height: 120px; overflow-y: auto; word-break: break-word; }
+.lr-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
+.lr-meta a.btn-s { text-decoration: none; }
+.lr-path { font-size: 11px; word-break: break-all; }
+.lr-sug { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 11px; margin-top: -4px; }
+.lr-sug .pill { font-size: 10.5px; padding: 1px 7px; }
+.lr-card .sc-f .pills { margin-top: 3px; }
+.lr-desc { font-size: 12px; border-top: 1px solid var(--line); padding-top: 6px; }
+.lr-desc summary { cursor: pointer; color: var(--fg2); }
+.lr-desc div { white-space: pre-wrap; margin-top: 6px; max-height: 340px; overflow-y: auto; line-height: 1.45; color: var(--fg2); }
+.lr-addrow { display: flex; gap: 6px; }
+.lr-addrow .add:last-child { flex: 0 0 auto; width: auto; padding: 4px 10px; }
+@media (max-width: 700px) { .lr-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); } .lr-card { grid-template-columns: 1fr; } }
+.lr-card .sc-f { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+.lr-card .sc-f > span { width: auto; }
+@media (max-width: 700px) { .lr-card-img { min-height: 0; } .lr-card-img img { max-height: 55vh; width: auto; max-width: 100%; margin: 0 auto; } }
