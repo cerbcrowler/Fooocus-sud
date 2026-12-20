@@ -30,6 +30,9 @@ PREVIEW_EXTS = (".preview.png", ".preview.jpeg", ".preview.jpg", ".jpeg", ".jpg"
 NEG_RE = re.compile(r"neg|unaesthetic|bad[_-]?|worst|lowres|ugly|easynegative|deformed", re.I)
 RECENT_MAX = 10
 TAG_MAX = 40          # длина тега
+# 🎨 стандартные промпты своих превью; свои — ⚙️ Настройки (sud_emb_pv_portrait / sud_emb_pv_full), у эмбеддинга — в карточке
+PV_DEFAULT = {"portrait": "portrait photo of a woman, upper body, looking at camera, natural light",
+              "full": "full body photo of a woman standing, outdoors, natural light"}
 NOTE_MAX = 2000
 # кэш превью и SDXL-проверки: чтение с Drive медленное (~1 с на файл), поэтому храним в памяти
 # и в файле рядом с Fooocus (переживает перезапуски Fooocus в пределах сессии Colab)
@@ -129,14 +132,24 @@ def _own_public(store, name):
     d = os.path.basename(own_dir(name))
     url = lambda p: f"embeddings/own/{d}/{os.path.basename(p)}"  # noqa: E731
     shots = [{"img": url(s["img"]), "base": url(s["base"]) if s["base"] else None, "label": s["label"]} for s in own_files(store, name)]
-    return {"prompt": rec.get("prompt") or "", "shots": shots, "at": rec.get("at")} if shots else None
+    return {"prompt": rec.get("prompt") or "", "full": rec.get("full") or "", "shots": shots, "at": rec.get("at")} if shots else None
 
 
-def set_own(name, prompt, shots, at):
+def pv_prompts():
+    """Стандартные промпты превью: из ⚙️ Настроек, пусто — PV_DEFAULT."""
+    try:
+        from sud import settings
+        cfg = settings.effective()
+    except Exception:
+        cfg = {}
+    return {k: (cfg.get(f"sud_emb_pv_{k}") or "").strip() or v for k, v in PV_DEFAULT.items()}
+
+
+def set_own(name, prompt, shots, at, full=""):
     """Запомнить новый набор своих превью (файлы уже лежат в own_dir(name)); старые файлы — удалить."""
     with _lock:
         store = _load_store()
-        store["own"][name] = {"prompt": prompt, "shots": shots, "at": at}
+        store["own"][name] = {"prompt": prompt, "full": full, "shots": shots, "at": at}
         _save_store(store)
     keep = {x for s in shots for x in (s.get("img"), s.get("base")) if x}
     d = own_dir(name)
@@ -274,7 +287,7 @@ def state(msg=""):
     items = _items(store)
     names = {i["name"] for i in items}
     _flush_cache()
-    return json.dumps({"items": items, "recent": [r for r in store["recent"] if r in names],
+    return json.dumps({"items": items, "recent": [r for r in store["recent"] if r in names], "pv": pv_prompts(),
                        "folder": paths.EMBEDDINGS, "message": msg}, ensure_ascii=False)
 
 

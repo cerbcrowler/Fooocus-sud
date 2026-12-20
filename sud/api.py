@@ -26,7 +26,7 @@
     POST /sud/api/prefetch        {groups: [...]} — скачать эти модели сейчас, в фоне (sud/prefetch.py)
     GET  /sud/api/embeddings      эмбеддинги (папки, превью, избранное, теги…), POST {op: fav|neg|used|tag|meta|rename_tag}
     GET  /sud/api/embeddings/preview?name=  большая картинка-превью эмбеддинга с civitai (для карточки)
-    POST /sud/api/embeddings/own  {name, prompt, shots: [{key, base, label}]} — сохранить свои превью (кадры из ленты)
+    POST /sud/api/embeddings/own  {name, prompt, full, shots: [{key, base, label}]} — сохранить свои превью (кадры из ленты)
     GET  /sud/api/embeddings/own/<папка>/<файл>   свои превью
 
 Генерация идёт через ту же очередь, что кнопка Generate (modules.async_worker.async_tasks).
@@ -316,7 +316,8 @@ def _emb_own_save(body):
     for i, sh in enumerate(shots):
         out.append({"img": put(sh["key"], f"{ts}_{i}.jpg"), "base": put(sh["base"], f"{ts}_{i}b.jpg") if sh.get("base") else None,
                     "label": " ".join(str(sh.get("label") or "").split())[:40]})
-    E.set_own(name, " ".join(str(body.get("prompt") or "").split())[:1000], out, ts)
+    clean = lambda k: " ".join(str(body.get(k) or "").split())[:1000]  # noqa: E731
+    E.set_own(name, clean("prompt"), out, ts, clean("full"))
     return ""
 
 
@@ -578,6 +579,7 @@ SETTING_KEYS = {   # ключ: (тип, нужен ли перезапуск Foo
     "default_loras_max_weight": (float, True), "default_max_image_number": (int, True),
     "default_prompt_negative": (str, False), "sud_prefetch_groups": (list, False),
     "sud_llm_model": (str, False), "sud_instr_loc": (str, False), "sud_instr_light": (str, False),
+    "sud_emb_pv_portrait": (str, False), "sud_emb_pv_full": (str, False),
 }
 
 

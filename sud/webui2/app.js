@@ -1390,6 +1390,11 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
               <div class="srow"><span>Максимум картинок за раз${rs('default_max_image_number')}</span><input type="number" min="1" max="64" data-set-n="default_max_image_number" value="${V.default_max_image_number}"></div>
               <div class="sneg"><span>Негатив по умолчанию <small>(для классического и новых сессий)</small></span><textarea rows="2" data-set-t="default_prompt_negative">${esc(V.default_prompt_negative || '')}</textarea></div>
             </div></div>
+            <div class="card"><div class="ch"><b>🧬 Превью эмбеддингов</b></div><div class="body">
+              <div class="hint">По этим промптам кнопка «🎨 нарисовать превью» в карточке эмбеддинга рисует кадры. У отдельного эмбеддинга их можно поменять прямо в карточке. Пусто — стандартный.</div>
+              <div class="sneg"><span>Портрет «до/после» <small>(тот же seed без эмбеддинга и с ним)</small></span><textarea rows="2" data-set-t="sud_emb_pv_portrait" placeholder="${esc(EMP_DEF.portrait)}">${esc(V.sud_emb_pv_portrait || '')}</textarea></div>
+              <div class="sneg"><span>В полный рост</span><textarea rows="2" data-set-t="sud_emb_pv_full" placeholder="${esc(EMP_DEF.full)}">${esc(V.sud_emb_pv_full || '')}</textarea></div>
+            </div></div>
             <div class="card"><div class="ch"><b>Fooocus</b></div><div class="body">
               <div class="srow"><span>Перезапустить Fooocus<small>подхватятся настройки со значком ↻; ~1 мин, картинки в ленте останутся, но кнопки у старых картинок перестанут работать</small></span>
               <button class="btn-s${ST.needRestart ? ' acc' : ''}${ST.sure ? ' sure' : ''}" data-restart>${ST.sure ? 'Точно перезапустить?' : '↻ Перезапустить'}</button></div>
@@ -1405,6 +1410,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             if (r.restart && r.restart.length) ST.needRestart = true;
             ST.msg = r.restart && r.restart.length ? '✓ Сохранено. ↻ Часть настроек заработает после перезапуска Fooocus — кнопка ниже.' : '✓ Сохранено';
             if ('sud_notify_sound' in values) SRV.notify_sound = values.sud_notify_sound;
+            if (Object.keys(values).some((k) => k.startsWith('sud_emb_pv_'))) EM.data = null;   // стандартные промпты превью — перечитать
             flash('Сохранено');
         } catch (e) { ST.msg = '⚠️ ' + e.message; }
         settRender();
@@ -1637,7 +1643,8 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
     const EM = { data: null, open: false, filter: 'all', q: '', folder: U.emFolder || 'all', caret: null, loading: false,
         tags: [], notag: false, sort: U.emSort || 'name', sel: null, card: null, draft: null, tagMgr: false, pv: null, view: 0 };
     // 🎨 свои превью: «до/после» (тот же seed без эмбеддинга и с ним) + кадр в полный рост
-    const EMP = { portrait: 'portrait photo of a woman, upper body, looking at camera, natural light', full: 'full body photo of a woman standing, outdoors, natural light' };
+    const EMP_DEF = { portrait: 'portrait photo of a woman, upper body, looking at camera, natural light', full: 'full body photo of a woman standing, outdoors, natural light' };
+    const EMP = () => Object.assign({}, EMP_DEF, (EM.data && EM.data.pv) || {});   // стандартные — из ⚙️ Настроек
     const emW = (w) => (w == null ? 1 : +w);
     const emTok = (it, w) => (emW(w) === 1 ? `embedding:${it.name}` : `(embedding:${it.name}:${emW(w)})`);
     const emPost = (body) => api('embeddings', body).then((d) => { EM.data = d; renderEm(); }).catch((e) => flash('⚠️ ' + e.message));
@@ -1757,7 +1764,8 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         const strip = views.length > 1 ? `<div class="em-views">${views.map((x, i) => `<button class="${i === EM.view ? 'on' : ''}" data-em-card="view" data-i="${i}" title="${esc(x.label)}"><img src="${x.img}" alt=""><span>${esc(x.label)}</span></button>`).join('')}</div>` : '';
         const busy = pv && pv.step;
         const ctl = `<div class="em-pv">
-              <input type="text" class="em-card-tp" value="${esc(d.tprompt)}" placeholder="${esc(EMP.portrait)}" title="Тестовый промпт для «до/после». Пусто — стандартный портрет"${busy ? ' disabled' : ''}>
+              <label class="em-pv-f"><span>портрет · до/после</span><input type="text" class="em-card-tp" data-k="tprompt" value="${esc(d.tprompt)}" placeholder="${esc(EMP().portrait)}" title="Промпт портрета «до/после» для этого эмбеддинга. Пусто — стандартный из ⚙️ Настроек"${busy ? ' disabled' : ''}></label>
+              <label class="em-pv-f"><span>в полный рост</span><input type="text" class="em-card-tp" data-k="tfull" value="${esc(d.tfull)}" placeholder="${esc(EMP().full)}" title="Промпт кадра в полный рост для этого эмбеддинга. Пусто — стандартный из ⚙️ Настроек"${busy ? ' disabled' : ''}></label>
               ${busy ? `<button class="btn-s" disabled>⏳ кадр ${pv.step} из 3…</button>`
                 : drafts ? `<button class="gen small" data-em-card="pv-save">★ сохранить превью</button><button class="btn-s" data-em-card="pv-run">↻ ещё раз</button><button class="btn-s" data-em-card="pv-cancel">✕ не надо</button>`
                 : `<button class="btn-s acc" data-em-card="pv-run"${running ? ' disabled' : ''} title="3 кадра на твоей текущей модели, LoRA и сэмплере: портрет без и с эмбеддингом (тот же seed) + полный рост">🎨 нарисовать превью</button>
@@ -1784,7 +1792,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
     function emCardOpen(name) {
         const it = EM.data.items.find((i) => i.name === name);
         if (!it) return;
-        EM.card = name; EM.view = 0; EM.draft = { tags: [...(it.tags || [])], note: it.note || '', weight: emW(it.weight), tprompt: (it.own && it.own.prompt !== EMP.portrait && it.own.prompt) || '' };
+        EM.card = name; EM.view = 0; EM.draft = { tags: [...(it.tags || [])], note: it.note || '', weight: emW(it.weight), tprompt: (it.own && it.own.prompt !== EMP().portrait && it.own.prompt) || '', tfull: (it.own && it.own.full !== EMP().full && it.own.full) || '' };
         if (EM.pv && EM.pv.name !== name && !EM.pv.step) EM.pv = null;
         renderEm(); const m = $('#em .em-main'); if (m) m.scrollTop = 0;
     }
@@ -1795,9 +1803,10 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
     }
     function emPvRun(it) {
         if (running || (EM.pv && EM.pv.step)) { flash('Дождись текущей генерации'); return; }
-        const d = EM.draft, P = (d.tprompt || '').trim() || EMP.portrait, tok = emTok(it, d.weight), S = Math.floor(Math.random() * 2 ** 31);
-        const plan = [{ p: P, on: false, seed: S }, { p: P, on: true, seed: S }, { p: EMP.full, on: true, seed: S + 1 }];
-        const pv = EM.pv = { name: it.name, step: 0, keys: [], prompt: P };
+        const d = EM.draft, P = (d.tprompt || '').trim() || EMP().portrait, F = (d.tfull || '').trim() || EMP().full;
+        const tok = emTok(it, d.weight), S = Math.floor(Math.random() * 2 ** 31);
+        const plan = [{ p: P, on: false, seed: S }, { p: P, on: true, seed: S }, { p: F, on: true, seed: S + 1 }];
+        const pv = EM.pv = { name: it.name, step: 0, keys: [], prompt: P, full: F };
         const stop = (msg) => { if (EM.pv === pv) { EM.pv = null; if (msg) flash(msg); renderEm(); } };
         const next = () => {
             if (EM.pv !== pv) return;
@@ -1819,7 +1828,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         const pv = EM.pv;
         if (!pv || !pv.shots) return;
         try {
-            EM.data = await api('embeddings/own', { name: it.name, prompt: pv.prompt, shots: pv.shots });
+            EM.data = await api('embeddings/own', { name: it.name, prompt: pv.prompt, full: pv.full, shots: pv.shots });
             EM.pv = null; EM.view = 0; flash('🎨 Превью сохранены'); renderEm();
         } catch (e) { flash('⚠️ ' + e.message); }
     }
@@ -1906,7 +1915,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         if (e.target.matches('.em-search')) { EM.q = e.target.value; renderEm(); }
         else if (e.target.matches('.em-card-note') && EM.draft) { EM.draft.note = e.target.value; emCardSync(); }
         else if (e.target.matches('.em-card-w') && EM.draft) { EM.draft.weight = +e.target.value; emCardSync(); }
-        else if (e.target.matches('.em-card-tp') && EM.draft) EM.draft.tprompt = e.target.value;
+        else if (e.target.matches('.em-card-tp') && EM.draft) EM.draft[e.target.dataset.k] = e.target.value;
         else if (e.target.matches('.em-cmp-r')) e.target.parentElement.style.setProperty('--x', e.target.value + '%');
     });
     document.addEventListener('change', (e) => { if (e.target.matches && e.target.matches('.em-sort')) { EM.sort = e.target.value; U.emSort = EM.sort; save(); renderEm(); } });
