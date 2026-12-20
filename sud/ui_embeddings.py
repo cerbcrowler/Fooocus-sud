@@ -4,11 +4,14 @@
 Превью — картинка с тем же именем рядом с эмбеддингом (.jpeg/.jpg/.png/.webp, в т.ч. «имя.preview.png»),
 уменьшается до миниатюры и отдаётся как data-URI. Избранное, недавние, ручные пометки «негативный»,
 🏷 теги, заметки и вес по умолчанию — в FOOOCUS-SUD/settings/embeddings.json.
+🎨 Свои превью (нарисованные на своей модели, «до/после») — settings/emb_previews/<sha1 имени>/, список — там же
+в embeddings.json → own. Они важнее картинки с civitai, а её саму не трогаем (удалил свои — вернулась civitai).
 
 SDXL или нет: у SDXL-эмбеддингов в .safetensors есть ключи clip_g/clip_l (читаем только заголовок файла).
 """
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -77,6 +80,7 @@ def _load_store():
     data.setdefault("tags", {})      # имя → [тег, …]
     data.setdefault("notes", {})     # имя → заметка
     data.setdefault("weights", {})   # имя → вес по умолчанию (нет записи — 1.0)
+    data.setdefault("own", {})       # имя → {"prompt": …, "shots": [{"img": файл, "base": файл без эмбеддинга | None, "label"}]}
     return data
 
 
@@ -98,6 +102,64 @@ def _save_store(data):
     with open(p + ".tmp", "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     os.replace(p + ".tmp", p)
+
+
+def own_dir(name=None):
+    """Папка своих превью (settings/emb_previews), с name — папка одного эмбеддинга."""
+    root = os.path.join(os.path.dirname(_store_path()), "emb_previews")
+    return os.path.join(root, hashlib.sha1(name.encode()).hexdigest()[:16]) if name else root
+
+
+def own_files(store, name):
+    """Файлы своих превью эмбеддинга → [{img, base, label}] с полными путями (только существующие)."""
+    rec, d = store["own"].get(name) or {}, own_dir(name)
+    out = []
+    for sh in rec.get("shots") or []:
+        img = os.path.join(d, sh.get("img") or "")
+        if os.path.isfile(img):
+            base = os.path.join(d, sh["base"]) if sh.get("base") else None
+            out.append({"img": img, "base": base if base and os.path.isfile(base) else None, "label": sh.get("label") or ""})
+    return out
+
+
+def _own_public(store, name):
+    rec = store["own"].get(name)
+    if not rec:
+        return None
+    d = os.path.basename(own_dir(name))
+    url = lambda p: f"embeddings/own/{d}/{os.path.basename(p)}"  # noqa: E731
+    shots = [{"img": url(s["img"]), "base": url(s["base"]) if s["base"] else None, "label": s["label"]} for s in own_files(store, name)]
+    return {"prompt": rec.get("prompt") or "", "shots": shots, "at": rec.get("at")} if shots else None
+
+
+def set_own(name, prompt, shots, at):
+    """Запомнить новый набор своих превью (файлы уже лежат в own_dir(name)); старые файлы — удалить."""
+    with _lock:
+        store = _load_store()
+        store["own"][name] = {"prompt": prompt, "shots": shots, "at": at}
+        _save_store(store)
+    keep = {x for s in shots for x in (s.get("img"), s.get("base")) if x}
+    d = own_dir(name)
+    for f in os.listdir(d) if os.path.isdir(d) else []:
+        if f not in keep:
+            try:
+                os.remove(os.path.join(d, f))
+            except OSError:
+                pass
+
+
+def _drop_own(store, name):
+    store["own"].pop(name, None)
+    d = own_dir(name)
+    for f in os.listdir(d) if os.path.isdir(d) else []:
+        try:
+            os.remove(os.path.join(d, f))
+        except OSError:
+            pass
+    try:
+        os.rmdir(d)
+    except OSError:
+        pass
 
 
 def _is_sdxl(path):
@@ -157,6 +219,13 @@ def _thumb(img_path, size=112):
     return uri
 
 
+def _own_main(store, name):
+    if name not in store["own"]:
+        return None
+    files = own_files(store, name)
+    return files[0]["img"] if files else None
+
+
 def _folder(full):
     """Папка эмбеддинга на Drive относительно models/embeddings ('' — корень).
     Fooocus видит их плоским списком (ссылки), поэтому папку берём из того, куда ведёт ссылка."""
@@ -192,8 +261,10 @@ def _items(store):
                 "tags": store["tags"].get(name, []),
                 "note": store["notes"].get(name, ""),
                 "weight": store["weights"].get(name, 1.0),
+                "own": _own_public(store, name),
+                "civitai": bool(_preview(full)),
                 "sdxl": _is_sdxl(full),
-                "thumb": (lambda p: _thumb(p) if p else None)(_preview(full)),
+                "thumb": (lambda p: _thumb(p) if p else None)(_own_main(store, name) or _preview(full)),
             })
     return items
 
@@ -255,6 +326,8 @@ def _apply(payload):
         for n, have in list(store["tags"].items()):
             if old in have:
                 _set_tags(store, n, [new if x == old else x for x in have])
+    elif op == "own_drop":     # {name} — удалить свои превью (вернётся картинка с civitai, если есть)
+        _drop_own(store, name)
     elif op == "used":
         store["recent"] = [name] + [r for r in store["recent"] if r != name]
         store["recent"] = store["recent"][:RECENT_MAX]

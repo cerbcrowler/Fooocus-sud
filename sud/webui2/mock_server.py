@@ -50,7 +50,7 @@ STATE = {
 
 EMB = {"folder": "/content/drive/MyDrive/FOOOCUS-SUD/models/embeddings", "message": "", "recent": ["skin_detail"],
        "items": [{"name": n, "folder": f, "neg": neg, "neg_auto": True, "fav": fav, "sdxl": sd, "thumb": None,
-                  "tags": [], "note": "", "weight": 1.0}
+                  "tags": [], "note": "", "weight": 1.0, "own": None, "civitai": False}
                  for n, f, neg, fav, sd in [
                      ("skin_detail", "DETAILERS", False, True, True), ("eyes_hd", "DETAILERS", False, False, True),
                      ("unaestheticXL", "!MAIN-NEGS", True, True, True), ("negativeXL_D", "!MAIN-NEGS", True, False, True),
@@ -130,7 +130,7 @@ class H(BaseHTTPRequestHandler):
             out = {"id": t["id"], "seed": t["seed"], "percent": pct, "title": f"Шаг {min(6, int(pct / 16) + 1)}/6 …",
                    "done": pct >= 100 or t.get("stop"), "images": [], "seconds": round(el, 1)}
             if out["done"]:
-                out["images"] = [f"{t['seed'] + i}" for i in range(t["n"])]
+                out["images"] = [f"{t['seed'] + t.get('alt', 0) + i}" for i in range(t["n"])]
                 out["names"] = [time.strftime("%Y-%m-%d_%H-%M-%S") + f"_{(t['seed'] + i) % 10000:04d}.svg" for i in range(t["n"])]
             return self._send(200, out)
         if p == "/sud/api/embeddings":
@@ -163,7 +163,8 @@ class H(BaseHTTPRequestHandler):
         if p == "/sud/api/generate":
             seed = int(body["seed"]) if str(body.get("seed") or "").isdigit() else random.randint(0, 10**9)
             tid = uuid.uuid4().hex
-            TASKS[tid] = {"id": tid, "seed": seed, "n": int(body.get("image_number", 1)), "start": time.time()}
+            TASKS[tid] = {"id": tid, "seed": seed, "n": int(body.get("image_number", 1)), "start": time.time(),
+                          "alt": 500 if "embedding:" in str(body.get("prompt", "")) + str(body.get("negative", "")) else 0}
             print("generate:", {k: body[k] for k in ("prompt", "sampler", "scheduler", "steps", "cfg", "aspect", "loras", "camera", "ip") if k in body})
             return self._send(200, {"id": tid, "seed": seed, "eta": 7.4})
         if p.endswith("/stop"):
@@ -266,6 +267,11 @@ class H(BaseHTTPRequestHandler):
                 del L[i]
             print("presets:", op, name, body.get("new", ""))
             return self._send(200, {"ok": True, "presets": L})
+        if p == "/sud/api/embeddings/own":
+            it = next((x for x in EMB["items"] if x["name"] == body.get("name")), None)
+            it["own"] = {"prompt": body.get("prompt", ""), "shots": [{"img": "image/" + x["key"], "base": "image/" + x["base"] if x.get("base") else None,
+                                                                      "label": x.get("label", "")} for x in body["shots"]]}
+            return self._send(200, EMB)
         if p == "/sud/api/embeddings":
             it = next((x for x in EMB["items"] if x["name"] == body.get("name")), None)
             op = body.get("op")
@@ -278,6 +284,8 @@ class H(BaseHTTPRequestHandler):
                 if op == "rename_tag" and body.get("tag") in x["tags"]:
                     new = " ".join(str(body.get("new", "")).split()).lower()
                     x["tags"] = list(dict.fromkeys(new if y == body["tag"] else y for y in x["tags"] if new or y != body["tag"]))
+            if it and op == "own_drop":
+                it["own"] = None
             if it and op == "meta":
                 it.update(tags=list(dict.fromkeys(" ".join(str(t).split()).lower() for t in body.get("tags") or [] if str(t).strip())),
                           note=str(body.get("note") or "").strip(), weight=round(float(body.get("weight", 1)), 2))

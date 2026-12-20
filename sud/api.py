@@ -25,7 +25,9 @@
     POST /sud/api/restart         перезапустить Fooocus (/content/restart_fooocus.sh, как кнопка в ⚙️ классического)
     POST /sud/api/prefetch        {groups: [...]} — скачать эти модели сейчас, в фоне (sud/prefetch.py)
     GET  /sud/api/embeddings      эмбеддинги (папки, превью, избранное, теги…), POST {op: fav|neg|used|tag|meta|rename_tag}
-    GET  /sud/api/embeddings/preview?name=  большая картинка-превью эмбеддинга (для карточки)
+    GET  /sud/api/embeddings/preview?name=  большая картинка-превью эмбеддинга с civitai (для карточки)
+    POST /sud/api/embeddings/own  {name, prompt, shots: [{key, base, label}]} — сохранить свои превью (кадры из ленты)
+    GET  /sud/api/embeddings/own/<папка>/<файл>   свои превью
 
 Генерация идёт через ту же очередь, что кнопка Generate (modules.async_worker.async_tasks).
 Аргументы AsyncTask собираются из значений по умолчанию всех полей Gradio (ctrls) + того, что
@@ -174,13 +176,17 @@ def _apply_inpaint(action, img, put):
         put_c(c[7], 0)
 
 
-def _load_image(key):
-    import numpy as np
-    from PIL import Image
+def _image_file(key):
     path = _clean.get(key) or _images.get(key) or _upload_path(key)
     if not path or not os.path.isfile(path):
         raise ValueError("картинки уже нет (Fooocus перезапускался?) — сгенерируй заново")
-    return np.array(Image.open(path).convert("RGB"))
+    return path
+
+
+def _load_image(key):
+    import numpy as np
+    from PIL import Image
+    return np.array(Image.open(_image_file(key)).convert("RGB"))
 
 
 def _upload_path(key):
@@ -288,6 +294,30 @@ def _scenes(body):
         err = P.SCENES.rename(old, name) if old != name else ""
         return err or P.SCENES.update(name, values)
     return P.SCENES.add(name, values, values["note"])
+
+
+def _emb_own_save(body):
+    """🎨 Свои превью эмбеддинга: кадры из ленты (ключи) → уменьшенные JPEG в settings/emb_previews/<…>/."""
+    from PIL import Image
+    from sud import ui_embeddings as E
+    name, shots = str(body.get("name") or ""), body.get("shots") or []
+    if not name or not shots or len(shots) > 8:
+        return "нет кадров"
+    d, ts = E.own_dir(name), int(time.time())
+    os.makedirs(d, exist_ok=True)
+
+    def put(key, fname):
+        with Image.open(_image_file(key)) as im:
+            im = im.convert("RGB")
+            im.thumbnail((768, 768))
+            im.save(os.path.join(d, fname), "JPEG", quality=86)
+        return fname
+    out = []
+    for i, sh in enumerate(shots):
+        out.append({"img": put(sh["key"], f"{ts}_{i}.jpg"), "base": put(sh["base"], f"{ts}_{i}b.jpg") if sh.get("base") else None,
+                    "label": " ".join(str(sh.get("label") or "").split())[:40]})
+    E.set_own(name, " ".join(str(body.get("prompt") or "").split())[:1000], out, ts)
+    return ""
 
 
 def _llm_settings():
@@ -978,6 +1008,27 @@ def _routes(app):
             return Response(status_code=404)
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
 
+    async def embedding_own_save(request: Request):
+        import asyncio
+        try:
+            body = await request.json()
+            err = await asyncio.get_event_loop().run_in_executor(None, _emb_own_save, body)
+        except (TypeError, ValueError, KeyError, OSError) as e:
+            err = f"не получилось: {e}"
+        if err:
+            return JSONResponse({"error": err}, status_code=400)
+        from sud import ui_embeddings as E
+        return Response(await asyncio.get_event_loop().run_in_executor(None, E.state), media_type="application/json")
+
+    async def embedding_own(d: str, f: str):
+        from sud import ui_embeddings as E
+        if not re.fullmatch(r"[0-9a-f]{16}", d or "") or not re.fullmatch(r"[0-9]+_[0-9]+b?\.jpg", f or ""):
+            return Response(status_code=404)
+        path = os.path.join(E.own_dir(), d, f)
+        if not os.path.isfile(path):
+            return Response(status_code=404)
+        return FileResponse(path, headers={"Cache-Control": "max-age=604800"})
+
     async def to_index():
         return RedirectResponse("/sud/")
 
@@ -1009,6 +1060,8 @@ def _routes(app):
     app.add_api_route("/sud/api/presets", presets_edit, methods=["POST"])
     app.add_api_route("/sud/api/embeddings", embeddings, methods=["GET", "POST"])
     app.add_api_route("/sud/api/embeddings/preview", embedding_preview, methods=["GET"])
+    app.add_api_route("/sud/api/embeddings/own", embedding_own_save, methods=["POST"])
+    app.add_api_route("/sud/api/embeddings/own/{d}/{f}", embedding_own, methods=["GET"])
     # наши маршруты — первыми, чтобы общие маршруты Gradio их не перехватили
     ours = [r for r in app.router.routes if getattr(r, "path", "").startswith("/sud")]
     for r in ours:
