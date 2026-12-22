@@ -319,14 +319,30 @@ def _ensure_system():
     missing = sorted({pkg for cmd, pkg in need.items() if not shutil.which(cmd)})
     if missing:
         stage("tools", "ставлю " + " ".join(missing))
-        subprocess.run("apt-get -qq update > /dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get -qq install -y "
-                       + " ".join(missing) + " > /dev/null 2>&1", shell=True, check=True)
+        _retry("apt-get -qq update; DEBIAN_FRONTEND=noninteractive apt-get -qq install -y " + " ".join(missing),
+               "утилиты " + " ".join(missing))
     try:
         import huggingface_hub  # noqa: F401
     except ImportError:
         stage("tools", "ставлю huggingface_hub")
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check",
-                        "huggingface_hub"], check=True)
+        _retry(f"{sys.executable} -m pip install -q --disable-pip-version-check --retries 8 --timeout 60 huggingface_hub",
+               "huggingface_hub")
+
+
+def _retry(cmd, what, waits=(10, 30, 60)):
+    """Команда установки с повторами: сеть дата-центра RunPod до PyPI/apt иногда сбоит (22.12: pip упал в IS с кодом 2).
+    Не вышло и после повторов — ошибка с хвостом вывода (его увидишь в Telegram), а не голое «exit status 2»."""
+    import subprocess
+    for i, wait in enumerate((*waits, None)):
+        r = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+        if r.returncode == 0:
+            return
+        tail = " | ".join(x.strip() for x in (r.stderr or r.stdout or "").strip().splitlines()[-3:] if x.strip())[:300]
+        if wait is None:
+            raise RuntimeError(f"не поставилось ({what}) после {i + 1} попыток: {tail or 'код ' + str(r.returncode)}")
+        stage("tools", f"{what}: сбой (попытка {i + 1}), повторю через {wait} с")
+        print(f"⚠️ {what}: код {r.returncode}: {tail}", flush=True)
+        time.sleep(wait)
 
 
 # ---------- секреты Colab → env ----------
