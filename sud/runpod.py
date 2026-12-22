@@ -231,9 +231,23 @@ def _snapshot():
     return snap
 
 
+def _take_pulled(before):
+    """Файлы, которые Fooocus сам взял с Drive (🔄 во вкладке LoRA, sud/lazy.refresh) — уже совпадают с Drive."""
+    from sud import lazy
+    try:
+        with open(lazy.PULLED, encoding="utf-8") as f:
+            data = json.load(f)
+        os.remove(lazy.PULLED)
+    except (OSError, ValueError):
+        return
+    for rel, sig in data.items():
+        before[rel] = tuple(sig)
+
+
 def sync_loop(before):
     while True:
         time.sleep(SYNC_EVERY)
+        _take_pulled(before)
         try:
             now = _snapshot()
         except OSError:

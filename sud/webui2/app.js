@@ -2292,6 +2292,20 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         try { LR.data = await api('loras'); } catch (e) { LR.data = null; LR.err = e.message; }
         LR.loading = false; renderLoras();
     }
+    async function lrRefresh() {
+        try { LR.rf = await api('loras/refresh', {}); } catch (e) { flash('⚠️ ' + e.message); return; }
+        renderLoras();
+        while (LR.rf.running) {
+            await new Promise((r) => setTimeout(r, 1500));
+            try { LR.rf = await api('loras/refresh'); } catch (e) { break; }
+            renderLoras();
+        }
+        const r = LR.rf, n = (r.new || []).length, g = (r.gone || []).length;
+        r.shown = r.error ? '⚠️ ' + r.error : (n ? `🔄 Новых LoRA: ${n}` : '🔄 Новых LoRA нет') + (g ? ` · убрано (нет на Drive): ${g}` : '')
+            + (n && r.catalog ? ` · каталог civitai: ${r.catalog.civitai} из ${r.catalog.total}` : '');
+        await refreshState(); renderRight(); await lrLoad(true);
+        flash(r.shown);
+    }
     function lrToSlot(it, w) {
         if (inSlot(it.name)) { U.loras = U.loras.filter((l) => l[1] !== it.name); save(); renderRight(); flash('Убрал из слота'); renderLoras(); return; }
         const i = U.loras.findIndex((l) => l[1] === 'None');
@@ -2371,7 +2385,9 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         const main = LR.card ? lrCard() : `${noCat}${tagBar}${mgr}<div class="em-sec">${ql ? 'Найдено' : esc(title)} · ${list.length}</div><div class="lr-grid">${tiles || '<div class="hint">Ничего не найдено</div>'}</div>`;
         const keepBulk = document.activeElement && document.activeElement.matches('.lr-bulk') ? document.activeElement.value : null;
         box.innerHTML = `<div class="em-top"><input type="text" class="em-search lr-search" placeholder="Поиск: имя, модель, тег, триггер, заметка" value="${esc(LR.q)}">${chips}${sortSel}
-            <button class="btn-s${LR.sel ? ' on' : ''}" data-lr-sel title="Выбрать несколько и разом повесить тег">☑ выбрать</button></div>
+            <button class="btn-s${LR.sel ? ' on' : ''}" data-lr-sel title="Выбрать несколько и разом повесить тег">☑ выбрать</button>
+            <button class="btn-s" data-lr-refresh${LR.rf && LR.rf.running ? ' disabled' : ''} title="Закинул LoRA на Drive при запущенном Fooocus? Это покажет их без перезапуска (и дособерёт каталог civitai)">${LR.rf && LR.rf.running ? '⏳ ' + esc(LR.rf.msg || '') : '🔄 обновить'}</button></div>
+            ${LR.rf && !LR.rf.running && LR.rf.shown ? `<div class="hint lr-rf">${esc(LR.rf.shown)}</div>` : ''}
             <div class="em-body lr-body"><div class="em-side">${side}</div><div class="em-main lr-main">${main}</div></div>
             <datalist id="lr-tag-list">${allTags.map((t) => `<option value="${esc(t)}">`).join('')}</datalist>
             ${selBar || `<div class="hint em-hint">${LR.card ? 'Esc — назад к списку' : 'Клик — карточка (описание, триггер-слова, примеры) · ＋ — в слот LoRA справа · ★ избранное'}</div>`}`;
@@ -2489,9 +2505,10 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
     }
     document.addEventListener('click', (e) => {
         if (!e.target.closest || !e.target.closest('#lr')) return;
-        const t = e.target.closest('[data-lr-folder], [data-lr-fam], [data-lr-fav], [data-lr-slot], [data-lr-tag], [data-lr-notag], [data-lr-tagmgr], [data-lr-deltag], [data-lr-sel], [data-lr-selall], [data-lr-selnone], [data-lr-bulk], [data-lr-card], [data-lr-word], [data-lr]');
+        const t = e.target.closest('[data-lr-refresh], [data-lr-folder], [data-lr-fam], [data-lr-fav], [data-lr-slot], [data-lr-tag], [data-lr-notag], [data-lr-tagmgr], [data-lr-deltag], [data-lr-sel], [data-lr-selall], [data-lr-selnone], [data-lr-bulk], [data-lr-card], [data-lr-word], [data-lr]');
         if (!t) return;
         const ds = t.dataset, find = (n) => LR.data.items.find((i) => i.name === n);
+        if (t.matches('[data-lr-refresh]')) { lrRefresh(); return; }
         if (ds.lrFolder !== undefined) { LR.folder = ds.lrFolder; U.lrFolder = LR.folder; save(); LR.card = null; renderLoras(); return; }
         if (ds.lrFam) { LR.fam = ds.lrFam; LR.card = null; renderLoras(); return; }
         if (ds.lrFav) { const it = find(ds.lrFav); it.fav = !it.fav; renderLoras(); lrPost({ op: 'fav', name: it.name, on: it.fav }); return; }

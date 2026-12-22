@@ -32,6 +32,7 @@
     POST /sud/api/loras           {op: fav|tag|meta|rename_tag|used, …} — свои ★, теги, заметка, вес (settings/lora_meta.json)
     GET  /sud/api/loras/info?name=        описание, промпты картинок-примеров (для карточки)
     GET  /sud/api/loras/preview/<файл>    картинка-пример civitai (settings/lora_previews)
+    POST /sud/api/loras/refresh   🔄 новые LoRA с Drive (под: пустышки + каталог civitai от Мегабота) → списки Fooocus; GET — как идёт
     POST /sud/api/loras/own  {name, keys: [...], prompt, trig} — свои превью LoRA (кадры из ленты) → settings/lora_own/
     GET  /sud/api/loras/own/<папка>/<файл>   свои превью LoRA
 
@@ -325,6 +326,24 @@ def _emb_own_save(body):
     clean = lambda k: " ".join(str(body.get(k) or "").split())[:1000]  # noqa: E731
     E.set_own(name, clean("prompt"), out, ts, clean("full"))
     return ""
+
+
+_lr_refresh = {"running": False}
+
+
+def _lora_refresh_job():
+    import modules.config as C
+    from sud import lazy, paths
+    st = _lr_refresh
+    try:
+        res = lazy.refresh(paths.PROJECT, say=lambda m: st.update(msg=m))
+        st.update(msg="перечитываю список LoRA…")
+        C.update_files()
+        st.update(running=False, msg="готово", at=time.time(), error="", **res)
+        print(f"[sud api] 🔄 LoRA: новых {len(res['new'])}, убрано {len(res['gone'])}", flush=True)
+    except Exception as e:
+        st.update(running=False, msg="", error=str(e), at=time.time())
+        print(f"[sud api] 🔄 LoRA не обновились: {e}", flush=True)
 
 
 def _lora_own_save(body):
@@ -1092,6 +1111,13 @@ def _routes(app):
             return JSONResponse({"error": err}, status_code=400)
         return JSONResponse(L.state(list(C.lora_filenames)))
 
+    async def lora_refresh(request: Request):
+        if request.method == "POST" and not _lr_refresh.get("running"):
+            _lr_refresh.clear()
+            _lr_refresh.update(running=True, msg="начинаю…", new=[], gone=[], catalog=None)
+            threading.Thread(target=_lora_refresh_job, daemon=True).start()
+        return JSONResponse(dict(_lr_refresh))
+
     async def lora_own(d: str, f: str):
         from sud import lora_catalog as L
         if not re.fullmatch(r"[0-9a-f]{16}", d or "") or not re.fullmatch(r"[0-9]+_[0-9]+\.jpg", f or ""):
@@ -1138,6 +1164,7 @@ def _routes(app):
     app.add_api_route("/sud/api/loras/info", lora_info, methods=["GET"])
     app.add_api_route("/sud/api/loras/preview/{f}", lora_preview, methods=["GET"])
     app.add_api_route("/sud/api/loras/own", lora_own_save, methods=["POST"])
+    app.add_api_route("/sud/api/loras/refresh", lora_refresh, methods=["GET", "POST"])
     app.add_api_route("/sud/api/loras/own/{d}/{f}", lora_own, methods=["GET"])
     # наши маршруты — первыми, чтобы общие маршруты Gradio их не перехватили
     ours = [r for r in app.router.routes if getattr(r, "path", "").startswith("/sud")]

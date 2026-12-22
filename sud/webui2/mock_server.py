@@ -70,6 +70,7 @@ LRS = {"recent": [], "catalog_at": 1797770000, "message": "", "pv_default": "por
         ("OLD/sd15_thing.safetensors", "file", "", "", "stable-diffusion-v1/lora", "SD1.5", [], [], None, None, 0),
         ("mystery.safetensors", "none", "", "", "", "", [], [], None, None, 0),
     ])]}
+RF = {"n": 0}
 LR_INFO = {"desc": "Как пользоваться:\n• вес 0.6–0.9\n• триггер filmlook\n\nЛучше всего с реалистичными моделями.", "vdesc": "Версия 2: мягче цвет.",
            "nsfw": False, "file_tags": ["1girl", "red dress", "outdoors"], "file_base": "", "error": ""}
 
@@ -153,6 +154,11 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, EMB)
         if p == "/sud/api/loras":
             return self._send(200, LRS)
+        if p == "/sud/api/loras/refresh":
+            RF["n"] += 1
+            done = RF["n"] > 3
+            return self._send(200, {"running": not done, "msg": f"каталог civitai: {min(RF['n'], 2)} из 2", "new": ["NEW/a.safetensors", "NEW/b.safetensors"] if done else [],
+                                    "gone": [], "catalog": {"total": 8, "civitai": 3} if done else None, "error": ""})
         if p == "/sud/api/loras/info":
             from urllib.parse import parse_qs, urlparse
             name = parse_qs(urlparse(self.path).query).get("name", [""])[0]
@@ -311,6 +317,9 @@ class H(BaseHTTPRequestHandler):
             if it and op == "used":
                 LRS["recent"] = [it["name"]] + [r for r in LRS["recent"] if r != it["name"]]
             return self._send(200, LRS)
+        if p == "/sud/api/loras/refresh":
+            RF["n"] = 0
+            return self._send(200, {"running": True, "msg": "смотрю Drive…"})
         if p == "/sud/api/loras/own":
             it = next((x for x in LRS["items"] if x["name"] == body.get("name")), None)
             it.update(own=["image/" + k for k in body["keys"]], pvp=body.get("prompt") or "", pvt=body.get("trig"))
