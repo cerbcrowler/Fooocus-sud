@@ -1396,6 +1396,10 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
               <div class="sneg"><span>Портрет «до/после» <small>(тот же seed без эмбеддинга и с ним)</small></span><textarea rows="2" data-set-t="sud_emb_pv_portrait" placeholder="${esc(EMP_DEF.portrait)}">${esc(V.sud_emb_pv_portrait || '')}</textarea></div>
               <div class="sneg"><span>В полный рост</span><textarea rows="2" data-set-t="sud_emb_pv_full" placeholder="${esc(EMP_DEF.full)}">${esc(V.sud_emb_pv_full || '')}</textarea></div>
             </div></div>
+            <div class="card"><div class="ch"><b>📚 Превью LoRA</b></div><div class="body">
+              <div class="hint">По этому промпту «🎨 нарисовать 3 варианта» в карточке LoRA рисует кадры. Триггер-слова LoRA добавляются сами (галочка в карточке), у отдельной LoRA промпт можно поменять. Пусто — стандартный.</div>
+              <div class="sneg"><span>Промпт превью LoRA</span><textarea rows="2" data-set-t="sud_lora_pv_prompt" placeholder="portrait photo of a woman, upper body, looking at camera, natural light">${esc(V.sud_lora_pv_prompt || '')}</textarea></div>
+            </div></div>
             <div class="card"><div class="ch"><b>Fooocus</b></div><div class="body">
               <div class="srow"><span>Перезапустить Fooocus<small>подхватятся настройки со значком ↻; ~1 мин, картинки в ленте останутся, но кнопки у старых картинок перестанут работать</small></span>
               <button class="btn-s${ST.needRestart ? ' acc' : ''}${ST.sure ? ' sure' : ''}" data-restart>${ST.sure ? 'Точно перезапустить?' : '↻ Перезапустить'}</button></div>
@@ -1412,6 +1416,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             ST.msg = r.restart && r.restart.length ? '✓ Сохранено. ↻ Часть настроек заработает после перезапуска Fooocus — кнопка ниже.' : '✓ Сохранено';
             if ('sud_notify_sound' in values) SRV.notify_sound = values.sud_notify_sound;
             if (Object.keys(values).some((k) => k.startsWith('sud_emb_pv_'))) EM.data = null;   // стандартные промпты превью — перечитать
+            if ('sud_lora_pv_prompt' in values) LR.data = null;
             flash('Сохранено');
         } catch (e) { ST.msg = '⚠️ ' + e.message; }
         settRender();
@@ -2187,7 +2192,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         const tiles = list.map((it) => {
             const picked = LR.sel && LR.sel.has(it.name), sl = inSlot(it.name), w = it.weight == null ? 1 : +it.weight;
             return `<div class="lr-t${sl ? ' used' : ''}${picked ? ' picked' : ''}" data-lr="${esc(it.name)}" title="${esc(it.name + (it.note ? '\n📝 ' + it.note : ''))}">
-                <div class="lr-img">${it.pv.length ? `<img src="${lrPv(it.pv[0])}" alt="" loading="lazy">` : `<span>${esc(lrTitle(it).slice(0, 1).toUpperCase())}</span>`}</div>
+                <div class="lr-img">${it.own.length || it.pv.length ? `<img src="${it.own.length ? API + it.own[0] : lrPv(it.pv[0])}" alt="" loading="lazy">` : `<span>${esc(lrTitle(it).slice(0, 1).toUpperCase())}</span>`}</div>
                 <div class="lr-n">${esc(lrTitle(it))}</div><div class="lr-s">${famBadge(it)}<span>${esc(it.title ? it.file : it.folder || '')}</span></div>
                 ${(it.tags || []).length ? `<div class="em-tg">${esc(it.tags.join(' · '))}</div>` : ''}
                 ${sl ? '<span class="em-b in">в слоте</span>' : ''}${w !== 1 ? `<span class="em-b w">×${w}</span>` : ''}${picked ? '<span class="em-pick">✓</span>' : ''}
@@ -2217,24 +2222,72 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         if (keepBulk !== null) { const s = box.querySelector('.lr-bulk'); if (s) { s.value = keepBulk; s.focus(); } }
         if (LR.focusTag) { LR.focusTag = false; const s = box.querySelector('.lr-card-tag'); if (s) s.focus(); }
     }
+    // 🎨 свои превью LoRA: 3 варианта одного промпта (соседние seed) на текущей модели и LoRA из слотов
+    const lrTrigOn = (it, d) => (d.pvt == null ? it.trained.length > 0 : !!d.pvt);
+    function lrPvPrompt(it, d) {
+        let p = (d.pvp || '').trim() || LR.data.pv_default;
+        if (lrTrigOn(it, d)) {
+            const miss = it.trained.filter((w) => !new RegExp(`(^|,)\\s*${reEsc(w)}\\s*(,|$)`, 'i').test(p));
+            if (miss.length) p = `${miss.join(', ')}, ${p}`;
+        }
+        return p;
+    }
+    function lrPvLoras(it, w) {   // мои включённые LoRA из слотов + тестируемая; слоты кончились — последняя уступает место
+        let list = (U.loras || []).filter((l) => l[0] && l[1] && l[1] !== 'None' && l[1] !== it.name).map((l) => [true, l[1], +l[2]]);
+        let dropped = null;
+        const max = SRV ? SRV.lora_slots : 3;
+        if (list.length >= max) { dropped = list[max - 1][1]; list = list.slice(0, max - 1); }
+        list.push([true, it.name, +w]);
+        return { list, dropped };
+    }
+    const cleanEx = (p) => String(p || '').replace(/<(lora|lyco|hypernet):[^>]*>/gi, '').replace(/\s*,(\s*,)+/g, ',').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s{2,}/g, ' ');
+    function lrPvRun(it) {
+        if (running || (LR.pv && LR.pv.busy)) { flash('Дождись текущей генерации'); return; }
+        const d = LR.draft, prompt = lrPvPrompt(it, d), { list } = lrPvLoras(it, d.weight);
+        const pv = LR.pv = { name: it.name, busy: true, keys: null };
+        renderLoras();
+        generate({ preview: true, image_number: 3, seed: null, prompt, negative: $('#negative').value, loras: list, scene: { loc: null, light: null }, ip: [],
+            onDone: (items) => { if (LR.pv !== pv) return; if (!items.length) { LR.pv = null; flash('Превью остановлено'); renderLoras(); return; } pv.busy = false; pv.keys = items.map((x) => x.key); LR.view = 0; renderLoras(); } })
+            .then(() => { if (!running && LR.pv === pv && pv.busy) { LR.pv = null; renderLoras(); } });
+    }
+    async function lrPvSave(it) {
+        const pv = LR.pv; if (!pv || !pv.keys) return;
+        try {
+            LR.data = await api('loras/own', { name: it.name, keys: pv.keys, prompt: LR.draft.pvp || '', trig: LR.draft.pvt == null ? null : !!LR.draft.pvt });
+            LR.pv = null; LR.view = 0; flash('🎨 Превью сохранены'); renderLoras();
+        } catch (e) { flash('⚠️ ' + e.message); }
+    }
     function lrCard() {
         const it = LR.data.items.find((i) => i.name === LR.card), d = LR.draft, I = LR.info && LR.info.name === LR.card ? LR.info : null;
         if (!it || !d) { LR.card = null; return ''; }
-        const pvs = it.pv; LR.view = Math.min(LR.view, Math.max(pvs.length - 1, 0));
-        const ex = I && I.previews[LR.view];
-        const big = pvs.length ? `<a href="${lrPv(pvs[LR.view])}" target="_blank" rel="noopener" title="Открыть крупно"><img src="${lrPv(pvs[LR.view])}" alt=""></a>` : `<span>${esc(lrTitle(it).slice(0, 1).toUpperCase())}</span>`;
-        const strip = pvs.length > 1 ? `<div class="em-views">${pvs.map((f, i) => `<button class="${i === LR.view ? 'on' : ''}" data-lr-card="view" data-i="${i}"><img src="${lrPv(f)}" alt=""></button>`).join('')}</div>` : '';
+        const pv = LR.pv && LR.pv.name === it.name ? LR.pv : null;
+        const mine = pv && pv.keys ? pv.keys.map((k) => ({ src: API + 'image/' + k, label: 'новое' })) : it.own.map((u) => ({ src: API + u, label: 'моё' }));
+        const views = mine.concat(it.pv.map((f, i) => ({ src: lrPv(f), label: 'civitai', civ: i })));
+        LR.view = Math.min(LR.view, Math.max(views.length - 1, 0));
+        const v = views[LR.view], ex = v && v.civ != null && I ? I.previews[v.civ] : null;
+        const big = v ? `<a href="${v.src}" target="_blank" rel="noopener" title="Открыть крупно"><img src="${v.src}" alt=""></a>` : `<span>${esc(lrTitle(it).slice(0, 1).toUpperCase())}</span>`;
+        const strip = views.length > 1 ? `<div class="em-views">${views.map((x, i) => `<button class="${i === LR.view ? 'on' : ''}" data-lr-card="view" data-i="${i}" title="${x.label}"><img src="${x.src}" alt=""><span>${x.label}</span></button>`).join('')}</div>` : '';
+        const trigOn = lrTrigOn(it, d), pl = lrPvLoras(it, d.weight), others = pl.list.length - 1;
+        const exAny = I && I.previews.some((x) => x.prompt);
+        const pvBox = `<div class="em-pv lr-pv"><b class="lr-pv-h">🎨 Мои превью</b>
+              <label class="em-pv-f"><span>промпт превью (пусто — стандартный из ⚙️ Настроек)</span><input type="text" class="em-card-tp lr-card-pvp" value="${esc(d.pvp)}" placeholder="${esc(LR.data.pv_default)}"${pv && pv.busy ? ' disabled' : ''}></label>
+              ${it.trained.length ? `<label class="lr-trig"><input type="checkbox" class="lr-card-pvt"${trigOn ? ' checked' : ''}> ＋ триггер-слова: <b>${esc(it.trained.join(', '))}</b></label>` : ''}
+              ${exAny ? `<button class="btn-s" data-lr-card="pv-ex" title="Промпт, которым автор рисовал пример на civitai (без чужих &lt;lora:…&gt;)">↙ взять промпт примера</button>` : ''}
+              ${pv && pv.busy ? '<button class="btn-s" disabled>⏳ рисую 3 варианта…</button>'
+                : pv && pv.keys ? '<button class="gen small" data-lr-card="pv-save">★ сохранить превью</button><button class="btn-s" data-lr-card="pv-run">↻ ещё раз</button><button class="btn-s" data-lr-card="pv-cancel">✕ не надо</button>'
+                : `<button class="btn-s acc" data-lr-card="pv-run"${running || (it.family && !famOk(it.family)) ? ' disabled' : ''}>🎨 нарисовать 3 варианта</button>${it.own.length ? `<button class="btn-s" data-lr-card="pv-drop" title="Удалить свои превью${it.pv.length ? ' — на плитке снова будет картинка civitai' : ''}">↺ убрать свои</button>` : ''}`}
+              <div class="hint lr-pv-info">Итоговый промпт: <code class="lr-pv-final">${esc(lrPvPrompt(it, d))}</code><br>Вес ${+d.weight} · твоя модель и сэмплер${others ? ` · ещё ${others} LoRA из слотов` : ''}${pl.dropped ? ` · ⚠️ слоты заняты — на время превью без «${esc(short(pl.dropped))}»` : ''} · негатив — как в поле негатива</div></div>`;
         const exBox = ex && ex.prompt ? `<div class="lr-ex"><span class="dim">Промпт этого примера:</span><div class="lr-ex-p">${esc(ex.prompt)}</div>
             <div class="sbtns"><button class="btn-s" data-lr-card="ex-copy">📋 скопировать</button><button class="btn-s" data-lr-card="ex-use" title="Заменит твой промпт этим">↘ в промпт</button></div></div>` : '';
         const trig = it.trained.length ? it.trained : [];
         const ftags = !trig.length && I ? I.file_tags : [];
         const chip = (w) => `<button class="pill${inPrompt(w) ? ' on' : ''}" data-lr-word="${esc(w)}" title="${inPrompt(w) ? 'Убрать из промпта' : 'В начало промпта'}">${esc(w)}</button>`;
         const sug = (it.ctags || []).filter((t) => !d.tags.includes(t.toLowerCase()));
-        const dirty = JSON.stringify([d.tags, d.note.trim(), +d.weight]) !== JSON.stringify([it.tags || [], it.note || '', +(it.weight == null ? 1 : it.weight)]);
+        const dirty = lrDirty(it, d);
         const sl = inSlot(it.name), link = it.mid ? `${CIVITAI}/models/${it.mid}${it.vid ? '?modelVersionId=' + it.vid : ''}` : '';
         const desc = I ? [I.vdesc, I.desc].filter(Boolean).join('\n\n') : '';
         return `<div class="em-card lr-card">
-            <div class="em-card-l"><div class="em-card-img lr-card-img">${big}</div>${strip}${exBox}</div>
+            <div class="em-card-l"><div class="em-card-img lr-card-img">${big}</div>${strip}${exBox}${pvBox}</div>
             <div class="em-card-f">
               <div class="em-card-h"><b>${esc(lrTitle(it))}</b>${it.version ? `<span class="dim">· ${esc(it.version)}</span>` : ''}</div>
               <div class="lr-meta">${famBadge(it)}${it.base ? `<span class="dim">${esc(it.base)}</span>` : ''}${it.creator ? `<span class="dim">👤 ${esc(it.creator)}</span>` : ''}
@@ -2256,17 +2309,20 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
               ${desc ? `<details class="lr-desc"${desc.length < 600 ? ' open' : ''}><summary>📖 Описание с civitai</summary><div>${esc(desc)}</div></details>` : I ? '' : '<div class="hint">загружаю описание…</div>'}
             </div></div>`;
     }
+    const lrDirty = (it, d) => JSON.stringify([d.tags, d.note.trim(), +d.weight, (d.pvp || '').trim(), d.pvt == null ? null : !!d.pvt])
+        !== JSON.stringify([it.tags || [], it.note || '', +(it.weight == null ? 1 : it.weight), it.pvp || '', it.pvt == null ? null : !!it.pvt]);
     async function lrCardOpen(name) {
         const it = LR.data.items.find((i) => i.name === name); if (!it) return;
-        LR.card = name; LR.view = 0; LR.draft = { tags: [...(it.tags || [])], note: it.note || '', weight: +(it.weight == null ? 1 : it.weight) };
+        if (LR.pv && LR.pv.name !== name && !LR.pv.busy) LR.pv = null;
+        LR.card = name; LR.view = 0; LR.draft = { tags: [...(it.tags || [])], note: it.note || '', weight: +(it.weight == null ? 1 : it.weight), pvp: it.pvp || '', pvt: it.pvt };
         renderLoras(); const m = $('#lr .lr-main'); if (m) m.scrollTop = 0;
         try { const r = await api('loras/info?name=' + encodeURIComponent(name)); if (LR.card === name) { LR.info = r; renderLoras(); } } catch (e) { /* без описания */ }
     }
     function lrCardSync() {
         const box = $('#lr'), it = LR.data && LR.data.items.find((i) => i.name === LR.card), d = LR.draft; if (!box || !it || !d) return;
         const o = box.querySelector('.lr-card-wv'); if (o) o.textContent = +d.weight;
-        const dirty = JSON.stringify([d.tags, d.note.trim(), +d.weight]) !== JSON.stringify([it.tags || [], it.note || '', +(it.weight == null ? 1 : it.weight)]);
-        const b = box.querySelector('[data-lr-card="save"]'); if (b) b.disabled = !dirty;
+        const b = box.querySelector('[data-lr-card="save"]'); if (b) b.disabled = !lrDirty(it, d);
+        const f = box.querySelector('.lr-pv-final'); if (f) f.textContent = lrPvPrompt(it, d);
         const s = box.querySelector('[data-lr-card="slot"]'); if (s && !inSlot(it.name)) s.textContent = `＋ в слот · вес ${+d.weight}`;
     }
     function lrAddTag(inp) {
@@ -2313,7 +2369,16 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
                 $('#prompt').value = ex.prompt; U.prompt = ex.prompt; save(); flash('Промпт примера — в поле промпта'); renderLoras();
             } else if (a === 'save') {
                 const pend = $('#lr .lr-card-tag'); if (pend && pend.value.trim()) lrAddTag(pend);
-                lrPost({ op: 'meta', name: it.name, tags: d.tags, note: d.note, weight: d.weight }).then(() => flash('Сохранено'));
+                lrPost({ op: 'meta', name: it.name, tags: d.tags, note: d.note, weight: d.weight, pv_prompt: d.pvp || '', pv_trig: d.pvt == null ? null : !!d.pvt }).then(() => flash('Сохранено'));
+            } else if (a === 'pv-run') lrPvRun(it);
+            else if (a === 'pv-save') lrPvSave(it);
+            else if (a === 'pv-cancel') { LR.pv = null; LR.view = 0; renderLoras(); }
+            else if (a === 'pv-drop') { if (confirm('Удалить свои превью этой LoRA?')) lrPost({ op: 'own_drop', name: it.name }); }
+            else if (a === 'pv-ex') {
+                const pr = (LR.info && LR.info.previews) || [];
+                const mineN = LR.pv && LR.pv.name === it.name && LR.pv.keys ? LR.pv.keys.length : it.own.length;
+                const civ = pr[LR.view - mineN], pick = civ && civ.prompt ? civ : pr.find((x) => x.prompt);
+                if (pick) { d.pvp = cleanEx(pick.prompt); renderLoras(); flash('Промпт примера — в поле превью'); }
             }
             return;
         }
@@ -2324,8 +2389,13 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         if (e.target.matches('.lr-search')) { LR.q = e.target.value; renderLoras(); }
         else if (e.target.matches('.lr-card-note') && LR.draft) { LR.draft.note = e.target.value; lrCardSync(); }
         else if (e.target.matches('.lr-card-w') && LR.draft) { LR.draft.weight = +e.target.value; lrCardSync(); }
+        else if (e.target.matches('.lr-card-pvp') && LR.draft) { LR.draft.pvp = e.target.value; lrCardSync(); }
     });
-    document.addEventListener('change', (e) => { if (e.target.matches && e.target.matches('.lr-sort')) { LR.sort = e.target.value; U.lrSort = LR.sort; save(); renderLoras(); } });
+    document.addEventListener('change', (e) => {
+        if (!e.target.matches) return;
+        if (e.target.matches('.lr-sort')) { LR.sort = e.target.value; U.lrSort = LR.sort; save(); renderLoras(); }
+        else if (e.target.matches('.lr-card-pvt') && LR.draft) { LR.draft.pvt = e.target.checked; renderLoras(); }
+    });
     document.addEventListener('keydown', (e) => {
         if (!e.target.matches || !e.target.closest || !e.target.closest('#lr')) {
             if (e.key === 'Escape' && !$('#v-loras').hidden && $('#lb').hidden) { if (LR.card) { LR.card = null; renderLoras(); } else if (LR.sel) { LR.sel = null; renderLoras(); } }

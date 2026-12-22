@@ -58,10 +58,10 @@ EMB = {"folder": "/content/drive/MyDrive/FOOOCUS-SUD/models/embeddings", "messag
                      ("old_sd15_emb", "OTHER", False, False, False), ("random_emb", "", False, False, None)]]}
 
 
-LRS = {"recent": [], "catalog_at": 1797770000, "message": "", "items": [
+LRS = {"recent": [], "catalog_at": 1797770000, "message": "", "pv_default": "portrait photo of a woman, upper body, looking at camera, natural light", "items": [
     {"name": n, "folder": n.rpartition("/")[0], "file": n.rpartition("/")[2][:-12], "src": src, "title": t, "version": v, "base": b, "family": fam,
      "trained": tr, "ctags": ct, "creator": "author" if src == "civitai" else "", "likes": lk, "downloads": dl, "mid": 100 + i, "vid": 900 + i,
-     "pv": [f"ABCDEF{i:06d}_{k}.jpg" for k in range(npv)], "fav": False, "tags": [], "note": "", "weight": 1.0}
+     "pv": [f"ABCDEF{i:06d}_{k}.jpg" for k in range(npv)], "fav": False, "tags": [], "note": "", "weight": 1.0, "own": [], "pvp": "", "pvt": None}
     for i, (n, src, t, v, b, fam, tr, ct, lk, dl, npv) in enumerate([
         ("STYLE/film_look_xl.safetensors", "civitai", "Film Look XL", "v2", "SDXL 1.0", "SDXL", ["filmlook"], ["photo", "film", "style"], 120, 4000, 3),
         ("STYLE/watercolor_il.safetensors", "civitai", "Watercolor Dream", "Illustrious v1", "Illustrious", "Illustrious", ["watercolor", "wet paint"], ["art", "watercolor"], 50, 900, 3),
@@ -191,7 +191,7 @@ class H(BaseHTTPRequestHandler):
             tid = uuid.uuid4().hex
             TASKS[tid] = {"id": tid, "seed": seed, "n": int(body.get("image_number", 1)), "start": time.time(),
                           "alt": 500 if "embedding:" in str(body.get("prompt", "")) + str(body.get("negative", "")) else 0}
-            print("generate:", {k: body[k] for k in ("prompt", "sampler", "scheduler", "steps", "cfg", "aspect", "loras", "camera", "ip") if k in body})
+            print("generate:", {k: body[k] for k in ("prompt", "negative", "image_number", "sampler", "scheduler", "steps", "cfg", "aspect", "loras", "camera", "ip") if k in body}, flush=True)
             return self._send(200, {"id": tid, "seed": seed, "eta": 7.4})
         if p.endswith("/stop"):
             t = TASKS.get(p.split("/")[-2])
@@ -304,8 +304,16 @@ class H(BaseHTTPRequestHandler):
                     x["tags"] = [y for y in x["tags"] if y != t] + ([t] if body.get("on") else [])
             if it and op == "meta":
                 it.update(tags=[str(t).lower() for t in body.get("tags") or []], note=body.get("note") or "", weight=float(body.get("weight", 1)))
+            if it and op == "own_drop":
+                it["own"] = []
+            if it and op == "meta" and "pv_prompt" in body:
+                it.update(pvp=body.get("pv_prompt") or "", pvt=body.get("pv_trig"))
             if it and op == "used":
                 LRS["recent"] = [it["name"]] + [r for r in LRS["recent"] if r != it["name"]]
+            return self._send(200, LRS)
+        if p == "/sud/api/loras/own":
+            it = next((x for x in LRS["items"] if x["name"] == body.get("name")), None)
+            it.update(own=["image/" + k for k in body["keys"]], pvp=body.get("prompt") or "", pvt=body.get("trig"))
             return self._send(200, LRS)
         if p == "/sud/api/embeddings/own":
             it = next((x for x in EMB["items"] if x["name"] == body.get("name")), None)

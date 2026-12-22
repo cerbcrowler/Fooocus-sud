@@ -32,6 +32,8 @@
     POST /sud/api/loras           {op: fav|tag|meta|rename_tag|used, …} — свои ★, теги, заметка, вес (settings/lora_meta.json)
     GET  /sud/api/loras/info?name=        описание, промпты картинок-примеров (для карточки)
     GET  /sud/api/loras/preview/<файл>    картинка-пример civitai (settings/lora_previews)
+    POST /sud/api/loras/own  {name, keys: [...], prompt, trig} — свои превью LoRA (кадры из ленты) → settings/lora_own/
+    GET  /sud/api/loras/own/<папка>/<файл>   свои превью LoRA
 
 Генерация идёт через ту же очередь, что кнопка Generate (modules.async_worker.async_tasks).
 Аргументы AsyncTask собираются из значений по умолчанию всех полей Gradio (ctrls) + того, что
@@ -325,6 +327,27 @@ def _emb_own_save(body):
     return ""
 
 
+def _lora_own_save(body):
+    """🎨 Свои превью LoRA: кадры из ленты → уменьшенные JPEG в settings/lora_own/<…>/."""
+    from PIL import Image
+    from sud import lora_catalog as L
+    name, keys = str(body.get("name") or ""), body.get("keys") or []
+    if not name or not keys or len(keys) > 8:
+        return "нет кадров"
+    d, ts = L.own_dir(name), int(time.time())
+    os.makedirs(d, exist_ok=True)
+    files = []
+    for i, key in enumerate(keys):
+        with Image.open(_image_file(key)) as im:
+            im = im.convert("RGB")
+            im.thumbnail((768, 768))
+            im.save(os.path.join(d, f"{ts}_{i}.jpg"), "JPEG", quality=86)
+        files.append(f"{ts}_{i}.jpg")
+    trig = body.get("trig")
+    L.set_own(name, files, " ".join(str(body.get("prompt") or "").split())[:1000], None if trig is None else bool(trig), ts)
+    return ""
+
+
 def _llm_settings():
     from sud import llm, settings as S
     cfg = S.effective()
@@ -583,7 +606,7 @@ SETTING_KEYS = {   # ключ: (тип, нужен ли перезапуск Foo
     "default_loras_max_weight": (float, True), "default_max_image_number": (int, True),
     "default_prompt_negative": (str, False), "sud_prefetch_groups": (list, False),
     "sud_llm_model": (str, False), "sud_instr_loc": (str, False), "sud_instr_light": (str, False),
-    "sud_emb_pv_portrait": (str, False), "sud_emb_pv_full": (str, False),
+    "sud_emb_pv_portrait": (str, False), "sud_emb_pv_full": (str, False), "sud_lora_pv_prompt": (str, False),
 }
 
 
@@ -1056,6 +1079,28 @@ def _routes(app):
             return Response(status_code=404)
         return FileResponse(path, headers={"Cache-Control": "max-age=604800"})
 
+    async def lora_own_save(request: Request):
+        import asyncio
+        import modules.config as C
+        from sud import lora_catalog as L
+        try:
+            body = await request.json()
+            err = await asyncio.get_event_loop().run_in_executor(None, _lora_own_save, body)
+        except (TypeError, ValueError, KeyError, OSError) as e:
+            err = f"не получилось: {e}"
+        if err:
+            return JSONResponse({"error": err}, status_code=400)
+        return JSONResponse(L.state(list(C.lora_filenames)))
+
+    async def lora_own(d: str, f: str):
+        from sud import lora_catalog as L
+        if not re.fullmatch(r"[0-9a-f]{16}", d or "") or not re.fullmatch(r"[0-9]+_[0-9]+\.jpg", f or ""):
+            return Response(status_code=404)
+        path = os.path.join(L.own_dir(), d, f)
+        if not os.path.isfile(path):
+            return Response(status_code=404)
+        return FileResponse(path, headers={"Cache-Control": "max-age=604800"})
+
     async def to_index():
         return RedirectResponse("/sud/")
 
@@ -1092,6 +1137,8 @@ def _routes(app):
     app.add_api_route("/sud/api/loras", loras, methods=["GET", "POST"])
     app.add_api_route("/sud/api/loras/info", lora_info, methods=["GET"])
     app.add_api_route("/sud/api/loras/preview/{f}", lora_preview, methods=["GET"])
+    app.add_api_route("/sud/api/loras/own", lora_own_save, methods=["POST"])
+    app.add_api_route("/sud/api/loras/own/{d}/{f}", lora_own, methods=["GET"])
     # наши маршруты — первыми, чтобы общие маршруты Gradio их не перехватили
     ours = [r for r in app.router.routes if getattr(r, "path", "").startswith("/sud")]
     for r in ours:
