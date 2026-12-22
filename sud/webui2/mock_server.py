@@ -71,6 +71,7 @@ LRS = {"recent": [], "catalog_at": 1797770000, "message": "", "pv_default": "por
         ("mystery.safetensors", "none", "", "", "", "", [], [], None, None, 0),
     ])]}
 RF = {"n": 0}
+CV = {"n": 0}
 LR_INFO = {"desc": "Как пользоваться:\n• вес 0.6–0.9\n• триггер filmlook\n\nЛучше всего с реалистичными моделями.", "vdesc": "Версия 2: мягче цвет.",
            "nsfw": False, "file_tags": ["1girl", "red dress", "outdoors"], "file_base": "", "error": ""}
 
@@ -154,6 +155,10 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, EMB)
         if p == "/sud/api/loras":
             return self._send(200, LRS)
+        if p == "/sud/api/loras/civitai":
+            CV["n"] += 1
+            st = "done" if CV["n"] > 4 else "upload"
+            return self._send(200, {"running": st != "done", "stage": st, "done": min(CV["n"], 4) * 50 * 2**20, "size": 218 * 2**20, "rel": CV.get("rel", ""), "skipped": False, "error": ""})
         if p == "/sud/api/loras/refresh":
             RF["n"] += 1
             done = RF["n"] > 3
@@ -317,6 +322,15 @@ class H(BaseHTTPRequestHandler):
             if it and op == "used":
                 LRS["recent"] = [it["name"]] + [r for r in LRS["recent"] if r != it["name"]]
             return self._send(200, LRS)
+        if p == "/sud/api/loras/civitai":
+            if body.get("op") == "resolve":
+                return self._send(200, {"model": "Cosplay Costumes [SDXL & Flux]", "type": "LORA", "lora": True, "creator": "author", "nsfw": False, "chosen": 295907,
+                                        "versions": [{"id": 295907, "name": "Pennywise [SDXL]", "base": "SDXL 1.0", "file": "Dollskill_Pennywise.safetensors", "size": 218 * 2**20, "trained": ["Dollskill"], "image": None},
+                                                     {"id": 9, "name": "Pennywise [Flux]", "base": "Flux.1 D", "file": "pw_flux.safetensors", "size": 300 * 2**20, "trained": [], "image": None}]})
+            CV["n"] = 0
+            CV["rel"] = (body.get("folder") + "/" if body.get("folder") else "") + "Dollskill_Pennywise.safetensors"
+            LRS["items"].append(dict(LRS["items"][0], name=CV["rel"], folder=body.get("folder") or "", file="Dollskill_Pennywise", title="Cosplay Costumes", pv=[], own=[]))
+            return self._send(200, {"running": True, "stage": "download", "done": 0, "size": 0, "rel": ""})
         if p == "/sud/api/loras/refresh":
             RF["n"] = 0
             return self._send(200, {"running": True, "msg": "смотрю Drive…"})

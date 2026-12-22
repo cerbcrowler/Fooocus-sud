@@ -33,6 +33,7 @@
     GET  /sud/api/loras/info?name=        описание, промпты картинок-примеров (для карточки)
     GET  /sud/api/loras/preview/<файл>    картинка-пример civitai (settings/lora_previews)
     POST /sud/api/loras/refresh   🔄 новые LoRA с Drive (под: пустышки + каталог civitai от Мегабота) → списки Fooocus; GET — как идёт
+    POST /sud/api/loras/civitai   ⬇ {op: resolve, url} — что за модель; {op: start, version_id, folder} — скачать; GET — как идёт
     POST /sud/api/loras/own  {name, keys: [...], prompt, trig} — свои превью LoRA (кадры из ленты) → settings/lora_own/
     GET  /sud/api/loras/own/<папка>/<файл>   свои превью LoRA
 
@@ -344,6 +345,28 @@ def _lora_refresh_job():
     except Exception as e:
         st.update(running=False, msg="", error=str(e), at=time.time())
         print(f"[sud api] 🔄 LoRA не обновились: {e}", flush=True)
+
+
+_civ = {"running": False}
+
+
+def _civitai_job(version_id, folder):
+    import modules.config as C
+    from sud import civitai, paths
+    st = _civ
+    try:
+        civitai.download(version_id, folder, paths.LORAS, st)
+        st.update(stage="refresh")
+        if civitai.on_pod():   # Мегабот положил на Drive → пустышка + карточка каталога (как 🔄)
+            _lr_refresh.update(running=True, msg="новая LoRA с civitai…", new=[], gone=[], catalog=None)
+            _lora_refresh_job()
+        else:
+            C.update_files()
+        st.update(running=False, stage="done", at=time.time())
+        print(f"[sud api] ⬇ civitai: {st.get('rel')}{' (уже была)' if st.get('skipped') else ''}", flush=True)
+    except Exception as e:
+        st.update(running=False, stage="error", error=str(e), at=time.time())
+        print(f"[sud api] ⬇ civitai не вышло: {e}", flush=True)
 
 
 def _lora_own_save(body):
@@ -1118,6 +1141,33 @@ def _routes(app):
             threading.Thread(target=_lora_refresh_job, daemon=True).start()
         return JSONResponse(dict(_lr_refresh))
 
+    async def lora_civitai(request: Request):
+        import asyncio
+        from sud import civitai
+        if request.method == "GET":
+            return JSONResponse({k: v for k, v in _civ.items()})
+        body = await request.json()
+        if body.get("op") == "resolve":
+            try:
+                return JSONResponse(await asyncio.get_event_loop().run_in_executor(None, civitai.resolve, str(body.get("url") or "")))
+            except civitai.CivitaiError as e:
+                return JSONResponse({"error": str(e)}, status_code=400)
+            except OSError as e:
+                return JSONResponse({"error": f"civitai не ответил: {e}"}, status_code=502)
+        if body.get("op") == "start":
+            if _civ.get("running"):
+                return JSONResponse({"error": "уже качаю другую — дождись"}, status_code=409)
+            try:
+                folder = civitai.clean_folder(body.get("folder"))
+                vid = int(body.get("version_id"))
+            except (civitai.CivitaiError, TypeError, ValueError) as e:
+                return JSONResponse({"error": str(e)}, status_code=400)
+            _civ.clear()
+            _civ.update(running=True, stage="start", done=0, size=0, rel="", error="", version_id=vid)
+            threading.Thread(target=_civitai_job, args=(vid, folder), daemon=True).start()
+            return JSONResponse(dict(_civ))
+        return JSONResponse({"error": "неизвестная команда"}, status_code=400)
+
     async def lora_own(d: str, f: str):
         from sud import lora_catalog as L
         if not re.fullmatch(r"[0-9a-f]{16}", d or "") or not re.fullmatch(r"[0-9]+_[0-9]+\.jpg", f or ""):
@@ -1165,6 +1215,7 @@ def _routes(app):
     app.add_api_route("/sud/api/loras/preview/{f}", lora_preview, methods=["GET"])
     app.add_api_route("/sud/api/loras/own", lora_own_save, methods=["POST"])
     app.add_api_route("/sud/api/loras/refresh", lora_refresh, methods=["GET", "POST"])
+    app.add_api_route("/sud/api/loras/civitai", lora_civitai, methods=["GET", "POST"])
     app.add_api_route("/sud/api/loras/own/{d}/{f}", lora_own, methods=["GET"])
     # наши маршруты — первыми, чтобы общие маршруты Gradio их не перехватили
     ours = [r for r in app.router.routes if getattr(r, "path", "").startswith("/sud")]

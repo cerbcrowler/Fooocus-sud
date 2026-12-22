@@ -88,6 +88,18 @@ def models(drive_base=None):   # drive_base — устаревший парам�
     else:
         print("ℹ️ Секрета OPENROUTER_API_KEY нет — «✨ придумать» работать не будет")
 
+    # ключ civitai для «⬇ с civitai по ссылке» во вкладке LoRA (sud/civitai.py читает его из файла)
+    civ = _secret("CIVITAI_TOKEN")
+    if civ:
+        from sud.civitai import KEY_FILE as CIV_KEY_FILE
+        os.makedirs(os.path.dirname(CIV_KEY_FILE), exist_ok=True)
+        with open(CIV_KEY_FILE, "w") as f:
+            f.write(civ.strip())
+        os.chmod(CIV_KEY_FILE, 0o600)
+        print("✅ Ключ civitai для «⬇ с civitai»")
+    else:
+        print("ℹ️ Секрета CIVITAI_TOKEN нет — с civitai скачаются только открытые модели")
+
     importlib.reload(sud.models)
     print()
     return sud.models.sync(FOOOCUS_DIR, drive_base, hf_token=hf_token)
@@ -447,7 +459,7 @@ def _follow(port, wait_new=90, fmt=None):
         time.sleep(1)
 
 
-SECRETS = ("VPS_SSH_KEY", "HF_TOKEN", "DEEPL_API_KEY", "OPENROUTER_API_KEY", "FOOOCUS_USER", "FOOOCUS_PASS")
+SECRETS = ("VPS_SSH_KEY", "HF_TOKEN", "DEEPL_API_KEY", "OPENROUTER_API_KEY", "CIVITAI_TOKEN", "FOOOCUS_USER", "FOOOCUS_PASS")
 
 
 def ask_early():

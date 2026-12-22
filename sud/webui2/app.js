@@ -2382,11 +2382,12 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         const chips = FAMS.map(([k, t]) => `<button class="pill${LR.fam === k ? ' on' : ''}" data-lr-fam="${k}">${t}</button>`).join('');
         const sortSel = `<select class="em-sort lr-sort" title="Порядок">${[['name', 'А→Я'], ['fav', '★ сначала'], ['pop', 'популярные на civitai'], ['untagged', 'без тегов сначала']].map(([k, t]) => `<option value="${k}"${LR.sort === k ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
         const noCat = !D.catalog_at ? '<div class="hint lr-nocat">📚 Каталога с civitai пока нет — его собирает пульт Мегабота (RunPod → карточка Google Drive → «Каталог LoRA»). Без него видны только имена файлов.</div>' : '';
-        const main = LR.card ? lrCard() : `${noCat}${tagBar}${mgr}<div class="em-sec">${ql ? 'Найдено' : esc(title)} · ${list.length}</div><div class="lr-grid">${tiles || '<div class="hint">Ничего не найдено</div>'}</div>`;
+        const main = LR.card ? lrCard() : `${LRC.open ? lrCvPanel() : ''}${noCat}${tagBar}${mgr}<div class="em-sec">${ql ? 'Найдено' : esc(title)} · ${list.length}</div><div class="lr-grid">${tiles || '<div class="hint">Ничего не найдено</div>'}</div>`;
         const keepBulk = document.activeElement && document.activeElement.matches('.lr-bulk') ? document.activeElement.value : null;
         box.innerHTML = `<div class="em-top"><input type="text" class="em-search lr-search" placeholder="Поиск: имя, модель, тег, триггер, заметка" value="${esc(LR.q)}">${chips}${sortSel}
             <button class="btn-s${LR.sel ? ' on' : ''}" data-lr-sel title="Выбрать несколько и разом повесить тег">☑ выбрать</button>
-            <button class="btn-s" data-lr-refresh${LR.rf && LR.rf.running ? ' disabled' : ''} title="Закинул LoRA на Drive при запущенном Fooocus? Это покажет их без перезапуска (и дособерёт каталог civitai)">${LR.rf && LR.rf.running ? '⏳ ' + esc(LR.rf.msg || '') : '🔄 обновить'}</button></div>
+            <button class="btn-s" data-lr-refresh${LR.rf && LR.rf.running ? ' disabled' : ''} title="Закинул LoRA на Drive при запущенном Fooocus? Это покажет их без перезапуска (и дособерёт каталог civitai)">${LR.rf && LR.rf.running ? '⏳ ' + esc(LR.rf.msg || '') : '🔄 обновить'}</button>
+            <button class="btn-s${LRC.open ? ' on' : ''}" data-lr-cv="toggle" title="Скачать LoRA с civitai по ссылке прямо на Drive">⬇ с civitai</button></div>
             ${LR.rf && !LR.rf.running && LR.rf.shown ? `<div class="hint lr-rf">${esc(LR.rf.shown)}</div>` : ''}
             <div class="em-body lr-body"><div class="em-side">${side}</div><div class="em-main lr-main">${main}</div></div>
             <datalist id="lr-tag-list">${allTags.map((t) => `<option value="${esc(t)}">`).join('')}</datalist>
@@ -2584,6 +2585,86 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             if (nw && nw.toLowerCase() !== old) lrPost({ op: 'rename_tag', tag: old, new: nw }).then(() => { LR.tags = LR.tags.map((x) => (x === old ? nw.toLowerCase() : x)); renderLoras(); });
         }
     });
+
+    // ---------- ⬇ LoRA с civitai по ссылке (под: качает Мегабот прямо на Drive; Colab — сам в Drive) ----------
+    const LRC = { open: false, url: '', info: null, vid: null, folder: '', fnew: '', err: '', busy: '', job: null };
+    const famOf = (b) => { b = String(b || '').toLowerCase(); return /pony/.test(b) ? 'Pony' : /illustrious|noob/.test(b) ? 'Illustrious' : /sdxl|stable-diffusion-xl/.test(b) ? 'SDXL'
+        : /sd ?1\.?5|stable-diffusion-v1/.test(b) ? 'SD1.5' : /flux/.test(b) ? 'Flux' : b ? 'другое' : ''; };
+    const civThumb = (u) => (!u ? '' : /\/(width=\d+|original=true)\//.test(u) ? u.replace(/\/(width=\d+|original=true)\//, '/width=300/') : u.replace(/\/([^/]+)$/, '/width=300/$1'));
+    const mb = (n) => (n / 2 ** 20).toFixed(n > 2 ** 30 ? 0 : 1) + ' МБ';
+    function lrCvPanel() {
+        const I = LRC.info, folders = [...new Set(LR.data.items.map((i) => i.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        const v = I && I.versions.find((x) => x.id === LRC.vid), fam = v && famOf(v.base);
+        const folder = LRC.folder === '__new' ? LRC.fnew.trim() : LRC.folder;
+        const exists = v && LR.data.items.some((i) => i.name === (folder ? folder + '/' : '') + v.file);
+        const J = LRC.job;
+        let body = '';
+        if (I) body = `<div class="lr-cv-hit">
+              <div class="lr-cv-img">${v && v.image ? `<img src="${civThumb(v.image)}" alt="" referrerpolicy="no-referrer">` : '🧩'}</div>
+              <div class="lr-cv-f"><div><b>${esc(I.model)}</b>${I.creator ? ` <span class="dim">👤 ${esc(I.creator)}</span>` : ''}</div>
+                ${I.lora ? '' : `<div class="pe-err">Это не LoRA (тип «${esc(I.type)}») — сюда качаются только LoRA.</div>`}
+                <label class="sc-f"><span>Версия</span><select class="lr-cv-ver">${I.versions.map((x) => `<option value="${x.id}"${x.id === LRC.vid ? ' selected' : ''}>${esc(x.name)} · ${esc(x.base)} · ${x.size ? mb(x.size) : '?'}</option>`).join('')}</select></label>
+                ${v ? `<div class="lr-meta">${fam ? `<span class="lr-fam ${['SDXL', 'Pony', 'Illustrious'].includes(fam) ? 'ok' : 'warn'}">${esc(fam)}</span>` : ''}<span class="dim">${esc(v.file)}</span>
+                  ${v.trained.length ? `<span class="dim">🔑 ${esc(v.trained.slice(0, 4).join(', '))}</span>` : ''}</div>` : ''}
+                ${fam && !['SDXL', 'Pony', 'Illustrious'].includes(fam) ? `<div class="pe-err">⚠️ Версия для ${esc(fam)} — к SDXL-моделям не подойдёт. Выбери другую версию, если есть.</div>` : ''}
+                <label class="sc-f"><span>Папка на Drive</span><select class="lr-cv-folder"><option value="">(models/loras, без папки)</option>${folders.map((f) => `<option value="${esc(f)}"${f === LRC.folder ? ' selected' : ''}>📁 ${esc(f)}</option>`).join('')}
+                  <option value="__new"${LRC.folder === '__new' ? ' selected' : ''}>＋ новая папка…</option></select></label>
+                ${LRC.folder === '__new' ? `<input type="text" class="lr-cv-new" value="${esc(LRC.fnew)}" placeholder="имя новой папки, например COSPLAY">` : ''}
+                ${exists ? '<div class="hint">Такой файл уже есть в этой папке — качать заново не буду.</div>' : ''}
+                <div class="sbtns"><button class="gen small" data-lr-cv="go"${!I.lora || (J && J.running) || (LRC.folder === '__new' && !LRC.fnew.trim()) ? ' disabled' : ''}>⬇ скачать на Drive</button>
+                  <span class="dim">${SRV && SRV.host === 'pod' ? 'качает Мегабот прямо на твой Drive — останется навсегда' : 'качаю прямо в твой Drive'}</span></div></div></div>`;
+        let prog = '';
+        if (J && (J.running || J.stage === 'done' || J.stage === 'error')) {
+            const pct = J.size ? Math.min(100, Math.round((J.done || 0) / J.size * 100)) : 0;
+            prog = J.stage === 'error' ? `<div class="pe-err">⚠️ ${esc(J.error)}</div>`
+                : J.stage === 'done' ? `<div class="lr-cv-ok">✅ ${J.skipped ? 'Уже была на Drive' : 'Скачана'}: <b>${esc(J.rel)}</b> ${LR.data.items.some((i) => i.name === J.rel) ? `<button class="btn-s acc" data-lr-cv="open">открыть карточку</button>` : ''}</div>`
+                : J.stage === 'refresh' ? '<div class="hint">⏳ добавляю в список и каталог civitai…</div>'
+                : `<div class="lr-cv-bar"><div style="width:${pct}%"></div></div><div class="hint">⏳ ${esc(J.rel || '')} — ${J.size ? `${mb(J.done || 0)} из ${mb(J.size)}` : 'начинаю…'}</div>`;
+        }
+        return `<div class="lr-cv"><div class="lr-cv-row"><input type="text" class="lr-cv-url" value="${esc(LRC.url)}" placeholder="Ссылка на LoRA с civitai: https://civitai.red/models/247961…?modelVersionId=295907">
+            <button class="btn-s acc" data-lr-cv="find"${LRC.busy ? ' disabled' : ''}>${LRC.busy ? '⏳ ищу…' : 'найти'}</button><button class="x" data-lr-cv="close" title="Закрыть">✕</button></div>
+            ${LRC.err ? `<div class="pe-err">⚠️ ${esc(LRC.err)}</div>` : ''}${body}${prog}</div>`;
+    }
+    async function lrCvFind() {
+        const url = LRC.url.trim(); if (!url) { LRC.err = 'Вставь ссылку'; renderLoras(); return; }
+        LRC.busy = 'find'; LRC.err = ''; LRC.info = null; renderLoras();
+        try {
+            LRC.info = await api('loras/civitai', { op: 'resolve', url }); LRC.vid = LRC.info.chosen;
+            if (!LRC.folder && !['all', 'rec', 'fav', 'slot', '__root'].includes(LR.folder)) LRC.folder = LR.folder;
+        } catch (e) { LRC.err = e.message; }
+        LRC.busy = ''; renderLoras();
+    }
+    async function lrCvGo() {
+        const folder = LRC.folder === '__new' ? LRC.fnew.trim() : LRC.folder;
+        try { LRC.job = await api('loras/civitai', { op: 'start', version_id: LRC.vid, folder }); } catch (e) { LRC.err = e.message; renderLoras(); return; }
+        renderLoras();
+        while (LRC.job.running) {
+            await new Promise((r) => setTimeout(r, 1500));
+            try { LRC.job = await api('loras/civitai'); } catch (e) { break; }
+            if (!$('#v-loras').hidden) renderLoras();
+        }
+        if (LRC.job.stage === 'done') { await refreshState(); renderRight(); await lrLoad(true); flash('⬇ LoRA на месте'); } else renderLoras();
+    }
+    document.addEventListener('click', (e) => {
+        const t = e.target.closest && e.target.closest('[data-lr-cv]'); if (!t) return;
+        const a = t.dataset.lrCv;
+        if (a === 'toggle') { LRC.open = !LRC.open; renderLoras(); if (LRC.open) { const i = $('#lr .lr-cv-url'); if (i) i.focus(); } }
+        else if (a === 'close') { LRC.open = false; renderLoras(); }
+        else if (a === 'find') lrCvFind();
+        else if (a === 'go') lrCvGo();
+        else if (a === 'open') { LRC.open = false; lrCardOpen(LRC.job.rel); }
+    });
+    document.addEventListener('input', (e) => {
+        if (!e.target.matches) return;
+        if (e.target.matches('.lr-cv-url')) LRC.url = e.target.value;
+        else if (e.target.matches('.lr-cv-new')) { LRC.fnew = e.target.value; const b = $('#lr [data-lr-cv="go"]'); if (b) b.disabled = !LRC.fnew.trim() || !(LRC.info && LRC.info.lora); }
+    });
+    document.addEventListener('change', (e) => {
+        if (!e.target.matches) return;
+        if (e.target.matches('.lr-cv-ver')) { LRC.vid = +e.target.value; renderLoras(); }
+        else if (e.target.matches('.lr-cv-folder')) { LRC.folder = e.target.value; renderLoras(); if (LRC.folder === '__new') { const i = $('#lr .lr-cv-new'); if (i) i.focus(); } }
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('.lr-cv-url')) { e.preventDefault(); lrCvFind(); } });
 
     // ---------- запуск ----------
     async function refreshState() {
