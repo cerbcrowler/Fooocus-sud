@@ -224,7 +224,7 @@
         const lp = S.lora_presets.map((p) => `<button class="pill${PE.kind === 'loras' && PE.name === p.name ? ' edit' : ''}" data-lp="${esc(p.name)}" title="${esc((p.note ? p.note + '\n' : '') + (p.loras || []).map((l) => short(l.name) + ' ×' + l.weight).join(', '))}">${esc(p.name)}${p.name === startLora ? '<span class="star">★</span>' : ''}</button>`).join('');
         const rows = U.loras.map(([on, name, w], i) => `<div class="lora" data-row="${i}"><span class="grip" title="Потяни, чтобы поменять порядок">⋮⋮</span><input type="checkbox" data-lora-on="${i}"${on ? ' checked' : ''}>
             <button class="lsel${name && name !== 'None' ? '' : ' empty'}" data-lora-pick="${i}" title="${esc(name)}">${loraLabel(name)}</button>
-            <button class="x" data-lora-del="${i}" title="Убрать">✕</button>
+            ${name && name !== 'None' ? `<button class="x li" data-lora-info="${esc(name)}" title="Про эту LoRA: описание, триггер-слова, примеры">i</button>` : '<span></span>'}<button class="x" data-lora-del="${i}" title="Убрать">✕</button>
             <div class="w"><input type="range" data-lora-w="${i}" min="${S.lora_min}" max="${S.lora_max}" step="0.1" value="${w}"><output>${(+w).toFixed(1)}</output></div></div>`).join('');
         html += card('loras', '<b>LoRA</b>', `${U.loras.filter((l) => l[0]).length} из ${S.lora_slots}`,
             `<div class="pills" data-kind="loras">${lp}${peTools('loras')}</div>${peBox('loras')}<div class="loras">${rows}</div>${U.loras.length < S.lora_slots
@@ -451,6 +451,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             save(); renderRight(); return;
         }
         if (t.dataset.ar) { U.aspect = t.dataset.ar; save(); renderRight(); return; }
+        if (t.dataset.loraInfo) { openLoraCard(t.dataset.loraInfo); return; }
         if (t.dataset.loraDel !== undefined) { U.loras.splice(+t.dataset.loraDel, 1); save(); renderRight(); return; }
         if (t.dataset.act === 'lora-add') { U.loras.push([true, 'None', 1]); save(); renderRight(); lpOpen(U.loras.length - 1); return; }
         if (t.dataset.loraPick !== undefined) { lpOpen(+t.dataset.loraPick); return; }
@@ -1980,7 +1981,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         const rows = (g) => U.emb[g].map(([o, name, w], i) => `<div class="lora emrow${o ? '' : ' off'}" data-g="${g}" data-row="${i}"><span class="grip" title="Потяни — поменять порядок (влияет на результат)">⋮⋮</span>
             <input type="checkbox" data-emr-on="${g}:${i}"${o ? ' checked' : ''} title="${o ? 'Выключить на время (останется в списке)' : 'Включить'}">
             <button class="lsel emr-n" data-emr-pick="${g}:${i}" title="${esc(name)}\nклик — заменить на другой">${embThumb(name)}<span>${esc(name)}</span></button>
-            <button class="x" data-emr-del="${g}:${i}" title="Убрать из списка">✕</button>
+            <button class="x li" data-emr-info="${esc(name)}" title="Карточка эмбеддинга: превью, теги, заметка">i</button><button class="x" data-emr-del="${g}:${i}" title="Убрать из списка">✕</button>
             <div class="w"><input type="range" data-emr-w="${g}:${i}" min="0" max="2" step="0.05" value="${w}"><output>${(+w).toFixed(2)}</output></div></div>`).join('');
         const grp = (g) => U.emb[g].length ? `<div class="emg"><div class="emg-h">${EMB_G[g]}</div><div class="emrows" data-g="${g}">${rows(g)}</div></div>` : '';
         return card('emb', '<b>🧬 Эмбеддинги</b>', n ? `${on} вкл${on < n ? ' · ' + (n - on) + ' выкл' : ''}` : '',
@@ -2067,7 +2068,8 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
     document.addEventListener('click', (e) => {
         if (!e.target.closest) return;
         const b = e.target.closest('[data-ep-i]'); if (b) { epPick(EP.items[+b.dataset.epI]); return; }
-        const t = e.target.closest('[data-emr-pick], [data-emr-del], [data-emr-add], [data-emr-mig]'); if (!t) return;
+        const t = e.target.closest('[data-emr-pick], [data-emr-del], [data-emr-add], [data-emr-mig], [data-emr-info]'); if (!t) return;
+        if (t.dataset.emrInfo) { openEmbCard(t.dataset.emrInfo); return; }
         if (t.dataset.emrMig !== undefined) { embMigrate(); return; }
         if (t.dataset.emrAdd !== undefined) { emOpen(true); return; }
         const [g, i] = (t.dataset.emrPick || t.dataset.emrDel).split(':');
@@ -2305,6 +2307,18 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             + (n && r.catalog ? ` · каталог civitai: ${r.catalog.civitai} из ${r.catalog.total}` : '');
         await refreshState(); renderRight(); await lrLoad(true);
         flash(r.shown);
+    }
+    function openLoraCard(name) {   // «i» в слоте справа → карточка этой LoRA во вкладке LoRA
+        switchView('loras');
+        let n = 0;
+        const go = () => { if (LR.data) { if (LR.data.items.some((i) => i.name === name)) lrCardOpen(name); else flash('Этой LoRA нет в списке Fooocus'); } else if (n++ < 100) setTimeout(go, 200); };
+        go();
+    }
+    function openEmbCard(name) {    // «i» в списке 🧬 → карточка эмбеддинга в панели 🧬
+        emOpen(true);
+        let n = 0;
+        const go = () => { if (EM.data) { if (EM.data.items.some((i) => i.name === name)) emCardOpen(name); else flash('Такого эмбеддинга нет в папке'); } else if (n++ < 150) setTimeout(go, 200); };
+        go();
     }
     function lrToSlot(it, w) {
         if (inSlot(it.name)) { U.loras = U.loras.filter((l) => l[1] !== it.name); save(); renderRight(); flash('Убрал из слота'); renderLoras(); return; }

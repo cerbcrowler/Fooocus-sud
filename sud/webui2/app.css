@@ -345,7 +345,7 @@ circle.pj:hover { stroke: var(--yel); stroke-width: 3; }
 @container (max-width: 600px) { .ip-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ips.empty ~ .ips.empty { display: none; } }
 #flash.show { opacity: 1; transform: translate(-50%, 0); }
 .half { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
-.lora { display: grid; grid-template-columns: 12px 18px minmax(0, 1fr) 18px; gap: 4px 6px; align-items: center; margin: 4px 0; padding: 3px 0; border-radius: 6px; }
+.lora { display: grid; grid-template-columns: 12px 18px minmax(0, 1fr) 18px 18px; gap: 4px 6px; align-items: center; margin: 4px 0; padding: 3px 0; border-radius: 6px; }
 .lora .grip { color: var(--dim2); cursor: grab; font-size: 11px; letter-spacing: -2px; user-select: none; touch-action: none; }
 .lora .grip:hover { color: var(--acc); }
 .lora.dragging { opacity: .45; }
@@ -576,3 +576,7 @@ circle.pj:hover { stroke: var(--yel); stroke-width: 3; }
 .lr-cv-bar div { height: 100%; background: var(--acc); transition: width .4s; }
 .lr-cv-ok { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 @media (max-width: 700px) { .lr-cv-hit { grid-template-columns: 1fr; } .lr-cv-img { max-width: 160px; } }
+
+/* «i» у слота LoRA и строки 🧬 — карточка с описанием */
+.lora .x.li { font: italic 700 12px/1 Georgia, serif; color: var(--dim); }
+.lora .x.li:hover { color: var(--acc); }
