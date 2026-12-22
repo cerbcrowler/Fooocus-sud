@@ -36,7 +36,9 @@
         random: true, seed: '', closed: {}, camera: { enabled: false, angle: '', height: '', shot: '', weight: 1.2 },
         ip: [], ipOff: false, ipOpen: false, scene: { loc: '', light: '' },
         inp: { mode: 'replace', prompt: '', strength: 1, field: 0.618, size: 60 },
+        emb: { pos: [], neg: [] },                    // 🧬 список эмбеддингов: [вкл, имя, вес] — в начало промпта / негатива
     }, lsGet(LS, {}));
+    if (!U.emb || !Array.isArray(U.emb.pos)) U.emb = { pos: [], neg: [] };
     let history = lsGet(LS_HIST, []);                 // [{key, url, seed, prompt}]
     let current = null, running = null;
     const save = () => lsSet(LS, U);
@@ -228,6 +230,7 @@
             `<div class="pills" data-kind="loras">${lp}${peTools('loras')}</div>${peBox('loras')}<div class="loras">${rows}</div>${U.loras.length < S.lora_slots
                 ? '<div class="lr-addrow"><button class="add" data-act="lora-add">＋ Добавить LoRA</button><button class="add" data-view="loras" title="Вкладка LoRA: описания, триггер-слова, примеры с civitai">📚 каталог</button></div>'
                 : `<div class="add full" title="Больше слотов: ⚙️ Настройки классического интерфейса → «Слотов LoRA»">Все ${S.lora_slots} слота заняты · убери лишнюю ✕ или добавь слотов в ⚙️ Настройках</div><button class="add" data-view="loras" style="margin-top:5px">📚 каталог LoRA</button>`}`);
+        html += embCard(); embMigCheck();
         // Разрешение
         const ars = S.aspects.map((a) => {
             const [w, h] = arOf(a), g = gcd(w, h), k = 18 / Math.max(w, h);
@@ -357,6 +360,9 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             ip: ipActive() ? U.ip.filter((s) => s && s.key) : [],
             scene: { loc: U.scene.loc || null, light: U.scene.light || null },
         }, extra || {});
+        if (!(extra && extra.preview)) {   // 🧬 эмбеддинги из списка — в начало, в порядке списка (превью рисуются без них)
+            payload.prompt = embJoin(U.emb.pos, payload.prompt); payload.negative = embJoin(U.emb.neg, payload.negative);
+        }
         $('#btn-gen').disabled = true;
         try {
             const r = await api('generate', payload);
@@ -1656,8 +1662,14 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
     const emPost = (body) => api('embeddings', body).then((d) => { EM.data = d; renderEm(); }).catch((e) => flash('⚠️ ' + e.message));
     const reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const tokRe = (n) => new RegExp(`\\(?embedding:${reEsc(n)}(?![\\w.-])(?::[\\d.]+)?\\)?`, 'i');
-    const emIn = (it) => tokRe(it.name).test($(it.neg ? '#negative' : '#prompt').value);
+    const emIn = (it) => !!embFind(it.name) || tokRe(it.name).test($(it.neg ? '#negative' : '#prompt').value);
     function emToggle(it, atCaret, w) {
+        if (!tokRe(it.name).test($(it.neg ? '#negative' : '#prompt').value)) {   // обычный путь — список 🧬 справа
+            if (embFind(it.name)) embRemove(it.name);
+            else { U.emb[it.neg ? 'neg' : 'pos'].push([true, it.name, w === undefined ? emW(it.weight) : emW(w)]); api('embeddings', { op: 'used', name: it.name }).then((d) => { EM.data = d; }).catch(() => {}); }
+            save(); renderRight(); renderEm(); return;
+        }
+        // старое: эмбеддинг вписан в текст промпта — клик убирает его из текста
         const ta = $(it.neg ? '#negative' : '#prompt');
         if (it.neg && !U.showNeg) { U.showNeg = true; $('#neg-row').hidden = false; $('#chip-neg').classList.add('on'); }
         let v = ta.value;
@@ -1712,11 +1724,11 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             + (D.items.some((i) => !i.folder) ? row('__root', 'Без папки', D.items.filter((i) => !i.folder).length) : '');
         const tiles = list.map((it) => {
             const used = emIn(it), picked = EM.sel && EM.sel.has(it.name), tg = it.tags || [];
-            const tip = `${it.name}${it.folder ? '\n📁 ' + it.folder : ''}${tg.length ? '\n🏷 ' + tg.join(', ') : ''}${it.note ? '\n📝 ' + it.note : ''}${EM.sel ? '' : used ? '\nуже в промпте — клик уберёт' : ''}`;
+            const tip = `${it.name}${it.folder ? '\n📁 ' + it.folder : ''}${tg.length ? '\n🏷 ' + tg.join(', ') : ''}${it.note ? '\n📝 ' + it.note : ''}${EM.sel ? '' : used ? '\nуже в списке — клик уберёт' : ''}`;
             return `<div class="em-t${used ? ' used' : ''}${picked ? ' picked' : ''}${it.sdxl === false ? ' dim' : ''}" data-em="${esc(it.name)}" title="${esc(tip)}">
                 <div class="em-img">${it.thumb ? `<img src="${it.thumb}" alt="" loading="lazy">` : '🧬'}</div><div class="em-n">${esc(it.name)}</div>
                 ${tg.length ? `<div class="em-tg">${esc(tg.join(' · '))}</div>` : ''}
-                ${it.neg ? '<span class="em-b neg">neg</span>' : ''}${it.sdxl === false ? '<span class="em-b sd">SD1.5</span>' : ''}${used ? '<span class="em-b in">в промпте</span>' : ''}
+                ${it.neg ? '<span class="em-b neg">neg</span>' : ''}${it.sdxl === false ? '<span class="em-b sd">SD1.5</span>' : ''}${used ? `<span class="em-b in">${embFind(it.name) && !embFind(it.name).row[0] ? 'выкл' : 'в списке'}</span>` : ''}
                 ${emW(it.weight) !== 1 ? `<span class="em-b w">×${emW(it.weight)}</span>` : ''}${picked ? '<span class="em-pick">✓</span>' : ''}
                 ${EM.sel ? '' : `<button class="em-star${it.fav ? ' on' : ''}" data-em-fav="${esc(it.name)}" title="Избранное">★</button>
                 <button class="em-flip" data-em-neg="${esc(it.name)}" title="${it.neg ? 'Сделать позитивным' : 'Сделать негативным'}">±</button>
@@ -1745,7 +1757,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             <button class="btn-s${EM.sel ? ' on' : ''}" data-em-sel title="Выбрать несколько и разом повесить тег">☑ выбрать</button><button class="x" data-em-close title="Закрыть (Esc)">✕</button></div>
             <div class="em-body"><div class="em-side">${side}</div><div class="em-main">${main}</div></div>
             <datalist id="em-tag-list">${allTags.map((t) => `<option value="${esc(t)}">`).join('')}</datalist>
-            ${selBar || `<div class="hint em-hint">${EM.card ? 'Esc — назад к списку' : 'Клик — в начало промпта (негативные — в негатив) · Shift+клик — туда, где курсор · повторный клик убирает · i — карточка (теги, заметка, вес) · ★ избранное · ± позитивный/негативный'}</div>`}`;
+            ${selBar || `<div class="hint em-hint">${EM.card ? 'Esc — назад к списку' : 'Клик — в список 🧬 справа (идут в начало промпта, негативные — негатива) · повторный клик убирает · i — карточка (теги, заметка, вес) · ★ избранное · ± позитивный/негативный'}</div>`}`;
         if (keepSearch) { const s = box.querySelector('.em-search'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
         if (keepBulk !== null) { const s = box.querySelector('.em-bulk-tag'); if (s) { s.value = keepBulk; s.focus(); } }
         if (EM.focusTag) { EM.focusTag = false; const s = box.querySelector('.em-card-tag'); if (s) s.focus(); }
@@ -1790,9 +1802,9 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
               <label class="sc-f"><span>📝 Заметка</span><textarea class="em-card-note" rows="3" placeholder="что делает, с чем хорош, триггер-слова">${esc(d.note)}</textarea></label>
               <label class="sc-f"><span>⚖️ Вес по умолчанию: <output class="em-card-wv">${emW(d.weight)}</output></span>
                 <input type="range" class="em-card-w" min="0" max="2" step="0.05" value="${emW(d.weight)}"></label>
-              <div class="hint">При клике по плитке вставится <code class="em-card-tok">${esc(emTok(it, d.weight))}</code></div>
+              <div class="hint">В генерацию пойдёт <code class="em-card-tok">${esc(emTok(it, d.weight))}</code> — вес в списке справа можно поменять ползунком</div>
               <div class="em-card-go"><button class="btn-s" data-em-card="back">← к списку</button><span class="sp"></span>
-                <button class="btn-s" data-em-card="insert">${emIn(it) ? 'убрать из промпта' : 'в промпт'}</button>
+                <button class="btn-s" data-em-card="insert">${emIn(it) ? 'убрать из списка' : '＋ в список'}</button>
                 <button class="gen small" data-em-card="save"${dirty ? '' : ' disabled'}>★ сохранить</button></div></div></div>`;
     }
     function emCardOpen(name) {
@@ -1896,7 +1908,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
             if (a === 'back') { EM.card = null; renderEm(); }
             else if (a === 'rmtag') { d.tags = d.tags.filter((x) => x !== ds.t); renderEm(); }
             else if (a === 'fav') { it.fav = !it.fav; renderEm(); emPost({ op: 'fav', name: it.name, on: it.fav }); }
-            else if (a === 'neg') { it.neg = !it.neg; renderEm(); emPost({ op: 'neg', name: it.name, on: it.neg }); }
+            else if (a === 'neg') { it.neg = !it.neg; embRegroup(it); renderEm(); emPost({ op: 'neg', name: it.name, on: it.neg }); }
             else if (a === 'insert') emToggle(it, e.shiftKey, d.weight);
             else if (a === 'view') { EM.view = +ds.i; renderEm(); }
             else if (a === 'pv-run') emPvRun(it);
@@ -1913,7 +1925,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         if (EM.sel && t.dataset.em) { const n = t.dataset.em; EM.sel.has(n) ? EM.sel.delete(n) : EM.sel.add(n); renderEm(); return; }
         const find = (n) => EM.data.items.find((i) => i.name === n);
         if (t.dataset.emFav) { const it = find(t.dataset.emFav); it.fav = !it.fav; renderEm(); api('embeddings', { op: 'fav', name: it.name, on: it.fav }).then((d) => { EM.data = d; }).catch(() => {}); return; }
-        if (t.dataset.emNeg) { const it = find(t.dataset.emNeg); it.neg = !it.neg; renderEm(); api('embeddings', { op: 'neg', name: it.name, on: it.neg }).then((d) => { EM.data = d; }).catch(() => {}); return; }
+        if (t.dataset.emNeg) { const it = find(t.dataset.emNeg); it.neg = !it.neg; embRegroup(it); renderEm(); api('embeddings', { op: 'neg', name: it.name, on: it.neg }).then((d) => { EM.data = d; }).catch(() => {}); return; }
         if (t.dataset.em) emToggle(find(t.dataset.em), e.shiftKey);
     });
     document.addEventListener('input', (e) => {
@@ -1943,6 +1955,151 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
         if (!e.target.dataset || !e.target.dataset.pe) return;
         if (e.key === 'Enter') { e.preventDefault(); peDo(PE.name == null ? 'add' : 'edit'); }
         if (e.key === 'Escape') { e.preventDefault(); peClose(); }
+    });
+
+    // ---------- 🧬 список эмбеддингов справа (как слоты LoRA): порядок, вкл/выкл, вес, быстрая замена ----------
+    const EMB_G = { pos: 'в начало промпта', neg: 'в начало негатива' };
+    function embFind(name) {
+        for (const g of ['pos', 'neg']) { const i = U.emb[g].findIndex((r) => r[1] === name); if (i >= 0) return { g, i, row: U.emb[g][i] }; }
+        return null;
+    }
+    function embRemove(name) { for (const g of ['pos', 'neg']) U.emb[g] = U.emb[g].filter((r) => r[1] !== name); }
+    function embRegroup(it) {   // эмбеддинг сделали негативным/позитивным — переносим строку в нужную группу
+        const f = embFind(it.name), g = it.neg ? 'neg' : 'pos';
+        if (f && f.g !== g) { U.emb[f.g].splice(f.i, 1); U.emb[g].push(f.row); save(); renderRight(); }
+    }
+    function embJoin(list, text) {
+        const toks = list.filter((r) => r[0] && r[1] && !tokRe(r[1]).test(text)).map((r) => emTok({ name: r[1] }, r[2]));
+        return toks.length ? toks.join(', ') + (text.trim() ? ', ' + text.replace(/^\s+/, '') : '') : text;
+    }
+    const embThumb = (name) => { const it = EM.data && EM.data.items.find((i) => i.name === name); return it && it.thumb ? `<img src="${it.thumb}" alt="">` : '<span>🧬</span>'; };
+    function embCard() {
+        const n = U.emb.pos.length + U.emb.neg.length, on = U.emb.pos.concat(U.emb.neg).filter((r) => r[0]).length;
+        if (n && !EM.data && !EM.loading) { EM.loading = true; api('embeddings').then((d) => { EM.data = d; }).catch(() => {}).finally(() => { EM.loading = false; renderRight(); }); }
+        const chip = $('#chip-em'); if (chip) chip.textContent = '🧬 эмбеддинги' + (n ? ` · ${on}${on < n ? '/' + n : ''}` : '');
+        const rows = (g) => U.emb[g].map(([o, name, w], i) => `<div class="lora emrow${o ? '' : ' off'}" data-g="${g}" data-row="${i}"><span class="grip" title="Потяни — поменять порядок (влияет на результат)">⋮⋮</span>
+            <input type="checkbox" data-emr-on="${g}:${i}"${o ? ' checked' : ''} title="${o ? 'Выключить на время (останется в списке)' : 'Включить'}">
+            <button class="lsel emr-n" data-emr-pick="${g}:${i}" title="${esc(name)}\nклик — заменить на другой">${embThumb(name)}<span>${esc(name)}</span></button>
+            <button class="x" data-emr-del="${g}:${i}" title="Убрать из списка">✕</button>
+            <div class="w"><input type="range" data-emr-w="${g}:${i}" min="0" max="2" step="0.05" value="${w}"><output>${(+w).toFixed(2)}</output></div></div>`).join('');
+        const grp = (g) => U.emb[g].length ? `<div class="emg"><div class="emg-h">${EMB_G[g]}</div><div class="emrows" data-g="${g}">${rows(g)}</div></div>` : '';
+        return card('emb', '<b>🧬 Эмбеддинги</b>', n ? `${on} вкл${on < n ? ' · ' + (n - on) + ' выкл' : ''}` : '',
+            (n ? grp('pos') + grp('neg') : '<div class="hint">Пусто. Кнопка «🧬 эмбеддинги» у промпта → клик по плитке добавит сюда.</div>')
+            + `<button class="add" data-emr-add>＋ добавить (панель 🧬)</button>`);
+    }
+    // перенос из текста: эмбеддинги, вписанные в промпт руками или со старых генераций → в список
+    const EMB_TXT = /\(?embedding:([\w.\-]+)(?::(-?[\d.]+))?\)?/gi;
+    function embMigCheck() {
+        const el = $('#em-mig'); if (!el) return;
+        const n = ($('#prompt').value.match(EMB_TXT) || []).length + ($('#negative').value.match(EMB_TXT) || []).length;
+        el.hidden = !n;
+        if (n) el.innerHTML = `🧬 В тексте ${n} эмбеддинг${n === 1 ? '' : n < 5 ? 'а' : 'ов'} — в списке справа ими удобнее управлять <button class="btn-s acc" data-emr-mig>перенести в список</button>`;
+    }
+    function embMigrate() {
+        let moved = 0;
+        for (const [sel, g, key] of [['#prompt', 'pos', 'prompt'], ['#negative', 'neg', 'negative']]) {
+            const ta = $(sel); let v = ta.value;
+            for (const m of [...v.matchAll(EMB_TXT)]) {
+                const name = m[1];
+                if (!embFind(name)) { U.emb[g].push([true, name, m[2] ? +m[2] : 1]); moved++; }
+            }
+            v = v.replace(EMB_TXT, '').replace(/\s*,(\s*,)+/g, ',').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s{2,}/g, ' ');
+            ta.value = v; U[key] = v;
+        }
+        save(); renderRight(); embMigCheck(); if (EM.open) renderEm();
+        flash(moved ? `🧬 ${moved} — в списке справа` : 'Уже были в списке — убрал из текста');
+    }
+    document.addEventListener('input', (e) => { if (e.target.id === 'prompt' || e.target.id === 'negative') embMigCheck(); });
+    // быстрая замена: похожие (та же папка или общий тег) → ★ → все, с поиском
+    const EP = { g: '', i: -1, q: '', hi: 0, items: [] };
+    async function epOpen(g, i, anchor) {
+        if (!EM.data) { try { EM.data = await api('embeddings'); } catch (e) { flash('Список эмбеддингов не загрузился'); return; } }
+        Object.assign(EP, { g, i, q: '', hi: 0, anchor });
+        let el = $('#epick');
+        if (!el) { el = document.createElement('div'); el.id = 'epick'; el.className = 'lpick epick'; document.body.appendChild(el); }
+        el.innerHTML = '<input type="text" class="lp-q ep-q" placeholder="Заменить на… (поиск по имени, тегу)" autocomplete="off"><div class="lp-list"></div><div class="lp-foot dim">↑↓ выбрать · Enter · Esc</div>';
+        el.hidden = false;
+        const r = anchor.getBoundingClientRect(), w = Math.max(r.width, 340), h = Math.min(440, innerHeight - 20);
+        el.style.width = w + 'px'; el.style.maxHeight = h + 'px';
+        el.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
+        el.style.top = (r.bottom + h + 6 < innerHeight ? r.bottom + 4 : Math.max(8, r.top - h - 4)) + 'px';
+        epRender(); el.querySelector('.ep-q').focus();
+    }
+    const epClose = () => { const el = $('#epick'); if (el) el.hidden = true; EP.i = -1; };
+    function epRender() {
+        const el = $('#epick'); if (!el || EP.i < 0) return;
+        const cur = (U.emb[EP.g][EP.i] || [])[1], me = EM.data.items.find((x) => x.name === cur) || { tags: [], folder: null };
+        const words = EP.q.toLowerCase().split(/\s+/).filter(Boolean);
+        const okNeg = (x) => !!x.neg === (EP.g === 'neg');
+        const hit = (x) => x.name !== cur && words.every((w) => (x.name + ' ' + (x.tags || []).join(' ') + ' ' + (x.folder || '')).toLowerCase().includes(w));
+        EP.items = []; let html = '';
+        const item = (x) => { EP.items.push(x.name); const k = EP.items.length - 1;
+            return `<button class="lp-it ep-it${k === EP.hi ? ' hi' : ''}" data-ep-i="${k}"><span class="ep-th">${x.thumb ? `<img src="${x.thumb}" alt="">` : '🧬'}</span><span>${esc(x.name)}${x.folder ? `<small>${esc(x.folder)}</small>` : ''}</span>${embFind(x.name) ? '<em>уже в списке</em>' : ''}</button>`; };
+        const pool = EM.data.items.filter(hit);
+        if (!words.length) {
+            const sim = pool.filter((x) => okNeg(x) && ((me.folder != null && x.folder === me.folder) || (x.tags || []).some((t) => (me.tags || []).includes(t)))).slice(0, 12);
+            const fav = pool.filter((x) => okNeg(x) && x.fav && !sim.includes(x)).slice(0, 12);
+            if (sim.length) html += '<div class="lp-h">Похожие (та же папка или тег)</div>' + sim.map(item).join('');
+            if (fav.length) html += '<div class="lp-h">★ Избранное</div>' + fav.map(item).join('');
+            html += `<div class="lp-h">Все ${EP.g === 'neg' ? 'негативные' : 'позитивные'}</div>` + pool.filter((x) => okNeg(x) && !sim.includes(x) && !fav.includes(x)).slice(0, 150).map(item).join('');
+        } else html += pool.slice(0, 200).map(item).join('') || '<div class="hint" style="padding:8px">Ничего не нашлось</div>';
+        el.querySelector('.lp-list').innerHTML = html;
+        const h = el.querySelector('.lp-it.hi'); if (h) h.scrollIntoView({ block: 'nearest' });
+    }
+    function epPick(name) {
+        const { g, i } = EP; epClose();
+        if (i < 0 || !U.emb[g][i]) return;
+        const it = EM.data.items.find((x) => x.name === name), old = U.emb[g][i];
+        embRemove(name);
+        const j = U.emb[g].indexOf(old);
+        U.emb[g][j] = [true, name, it ? emW(it.weight) : 1];
+        save(); renderRight(); if (EM.open) renderEm(); flash('Заменил');
+        api('embeddings', { op: 'used', name }).then((d) => { EM.data = d; }).catch(() => {});
+    }
+    document.addEventListener('input', (e) => { if (e.target.classList && e.target.classList.contains('ep-q')) { EP.q = e.target.value; EP.hi = 0; epRender(); } });
+    document.addEventListener('keydown', (e) => {
+        if (!e.target.classList || !e.target.classList.contains('ep-q')) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); EP.hi = Math.max(0, Math.min(EP.items.length - 1, EP.hi + (e.key === 'ArrowDown' ? 1 : -1))); epRender(); }
+        else if (e.key === 'Enter') { e.preventDefault(); if (EP.items[EP.hi]) epPick(EP.items[EP.hi]); }
+        else if (e.key === 'Escape') { e.preventDefault(); epClose(); }
+    });
+    document.addEventListener('pointerdown', (e) => { const el = $('#epick'); if (el && !el.hidden && !el.contains(e.target) && !e.target.closest('[data-emr-pick]')) epClose(); });
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest) return;
+        const b = e.target.closest('[data-ep-i]'); if (b) { epPick(EP.items[+b.dataset.epI]); return; }
+        const t = e.target.closest('[data-emr-pick], [data-emr-del], [data-emr-add], [data-emr-mig]'); if (!t) return;
+        if (t.dataset.emrMig !== undefined) { embMigrate(); return; }
+        if (t.dataset.emrAdd !== undefined) { emOpen(true); return; }
+        const [g, i] = (t.dataset.emrPick || t.dataset.emrDel).split(':');
+        if (t.dataset.emrDel) { U.emb[g].splice(+i, 1); save(); renderRight(); if (EM.open) renderEm(); return; }
+        epOpen(g, +i, t);
+    });
+    document.addEventListener('input', (e) => {
+        const t = e.target; if (!t.dataset || t.dataset.emrW === undefined) return;
+        const [g, i] = t.dataset.emrW.split(':'); U.emb[g][+i][2] = +t.value; t.nextElementSibling.textContent = (+t.value).toFixed(2); save();
+    });
+    document.addEventListener('change', (e) => {
+        const t = e.target; if (!t.dataset || t.dataset.emrOn === undefined) return;
+        const [g, i] = t.dataset.emrOn.split(':'); U.emb[g][+i][0] = t.checked; save(); renderRight(); if (EM.open) renderEm();
+    });
+    document.addEventListener('pointerdown', (e) => {   // перетаскивание строк за ⋮⋮ (внутри своей группы)
+        const grip = e.target.closest && e.target.closest('.emrow .grip'); if (!grip) return;
+        e.preventDefault();
+        const row = grip.closest('.emrow'), g = row.dataset.g, from = +row.dataset.row, rows = [...row.parentElement.querySelectorAll('.emrow')];
+        let to = from;
+        row.classList.add('dragging'); document.body.classList.add('resizing');
+        const move = (ev) => {
+            to = rows.length - 1;
+            for (let k = 0; k < rows.length; k++) { const r = rows[k].getBoundingClientRect(); if (ev.clientY < r.top + r.height / 2) { to = k; break; } }
+            rows.forEach((r, k) => { r.classList.toggle('drop-before', k === to && to < from); r.classList.toggle('drop-after', k === to && to > from); });
+        };
+        const up = () => {
+            document.removeEventListener('pointermove', move); document.body.classList.remove('resizing');
+            if (to !== from) { const [x] = U.emb[g].splice(from, 1); U.emb[g].splice(to, 0, x); save(); }
+            renderRight();
+        };
+        document.addEventListener('pointermove', move);
+        document.addEventListener('pointerup', up, { once: true });
     });
 
     // ---------- пресеты: перетаскивание пилюль (порядок сохраняется на Drive, виден и в классическом) ----------
@@ -1993,7 +2150,7 @@ OK — выбрать другую папку, Отмена — ${SAVE.enabled ?
 
     // ---------- LoRA: перетаскивание строк за ⋮⋮ ----------
     document.addEventListener('pointerdown', (e) => {
-        const grip = e.target.closest && e.target.closest('.lora .grip');
+        const grip = e.target.closest && e.target.closest('.lora:not(.emrow) .grip');
         if (!grip) return;
         e.preventDefault();
         const row = grip.closest('.lora'), from = +row.dataset.row, list = row.parentElement;
