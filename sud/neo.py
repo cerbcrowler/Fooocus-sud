@@ -1,0 +1,251 @@
+"""Forge Neo + Krea 2 на поде RunPod (третья «прихожая» рядом с sud/colab.py и sud/runpod.py). Ветка neo.
+
+Под создаёт пульт Мегабота (модуль «🎮 RunPod», тип пресета neo). Переменные окружения:
+
+    SUD_PROG_TOKEN    секретный путь информатора: GET :7866/<токен>/status | /log | /gpu
+    VPS_SSH_KEY_B64   ключ туннеля на VPS (урезанный: только туннель, без шелла)
+    SUD_MODEL         модель вместо стандартной (ссылка HF на .safetensors) — необязательно
+
+Google Drive здесь НЕ используется: ни LoRA, ни настройки (это проба «как есть»).
+Neo слушает только 127.0.0.1 → туннель → colab.period.pp.ua (вход через Google стоит на VPS).
+
+Запуск (команда пода): python3 -m sud.neo
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from sud import colab, runpod
+
+NEO_REPO = "https://github.com/Haoming02/sd-webui-forge-classic"
+NEO = "/workspace/neo"
+VENV = f"{NEO}/venv"
+LOG = "/content/neo.log"
+UV = "/usr/local/bin"
+PORT = 7865
+PRESET = "Krea-2-Turbo"   # имя встроенного пресета Neo (presets/builtin.json)
+
+HF = "Comfy-Org/Krea-2"
+MODEL = (HF, "diffusion_models/krea2_turbo_int8_convrot.safetensors")
+ENCODER = (HF, "text_encoders/qwen3vl_4b_int8_convrot.safetensors")
+VAE = (HF, "vae/qwen_image_vae.safetensors")
+
+state = runpod.state
+stage = runpod.stage
+active = {"at": time.time()}   # когда последний раз рисовали — для сторожа простоя
+
+
+def run(cmd, what, env=None):
+    """Команда установки: вывод в лог, при ошибке — хвост в сообщение (его увидишь в Telegram)."""
+    with open(LOG, "ab") as f:
+        f.write(f"\n$ {what}\n".encode())
+        f.flush()
+        rc = subprocess.run(cmd, shell=True, stdout=f, stderr=subprocess.STDOUT, env={**os.environ, **(env or {})}).returncode
+    if rc:
+        raise RuntimeError(f"{what}: код {rc}: {' | '.join(tail(3))[:300]}")
+
+
+def tail(n):
+    try:
+        with open(LOG, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 200_000))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return []
+    return [x.rstrip() for x in re.split(r"[\r\n]+", text) if x.strip()][-n:]
+
+
+# ---------- установка ----------
+
+# Neo сам берёт torch под CUDA 13 (нужен свежий драйвер машины). cu126 — как в Dockerfile самого Neo:
+# работает и на старых драйверах, и на новых
+TORCH = "torch torchvision"
+TORCH_INDEX = "https://download.pytorch.org/whl/cu126"
+
+
+def install():
+    t = time.time()
+    runpod._retry("apt-get -qq update; DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends "
+                  "curl build-essential ffmpeg libgl1 libglib2.0-0 libgomp1", "библиотеки")
+    runpod._retry(f"curl -LsSf https://astral.sh/uv/install.sh | UV_UNMANAGED_INSTALL={UV} sh", "uv")
+    if not os.path.exists(NEO):
+        runpod._retry(f"git clone -q --depth 1 -b neo {NEO_REPO} {NEO}", "Forge Neo")
+    env = {"UV_LINK_MODE": "copy", "UV_HTTP_TIMEOUT": "120"}
+    run(f"{UV}/uv venv {VENV} --python 3.13 --seed --allow-existing", "Python 3.13", env)
+    run(f"{UV}/uv pip install --python {VENV}/bin/python {TORCH} --index-url {TORCH_INDEX}", "PyTorch", env)
+    state["install_s"] = round(time.time() - t)
+    print(f"🧰 Neo и PyTorch поставлены за {state['install_s']} с", flush=True)
+
+
+# ---------- модели ----------
+
+def parse_model(url):
+    """https://huggingface.co/<кто>/<репо>/(blob|resolve)/main/<путь> → (репо, путь)."""
+    m = re.match(r"^https://huggingface\.co/([^/]+/[^/]+)/(?:blob|resolve)/main/([^?#]+\.(?:safetensors|gguf))(?:[?#].*)?$", url)
+    if not m:
+        raise ValueError("ссылка на модель должна быть вида https://huggingface.co/…/resolve/main/….safetensors")
+    return m.group(1), urllib.parse.unquote(m.group(2))
+
+
+def fetch(repo, path, folder):
+    from huggingface_hub import hf_hub_download
+    dest = f"{NEO_MODELS}/{folder}/{os.path.basename(path)}"
+    if not os.path.exists(dest):
+        got = hf_hub_download(repo, path, local_dir="/workspace/dl")
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        os.replace(got, dest)
+    return dest
+
+
+NEO_MODELS = "/workspace/models"   # отдельно от Neo: качаем, пока он ещё клонируется
+
+
+def download(url):
+    t = time.time()
+    jobs = [(*(parse_model(url) if url else MODEL), "Stable-diffusion"), (*ENCODER, "text_encoder"), (*VAE, "VAE")]
+    with ThreadPoolExecutor(3) as ex:
+        files = list(ex.map(lambda j: fetch(*j), jobs))
+    gb = sum(os.path.getsize(f) for f in files) / 1e9
+    state["download_s"] = round(time.time() - t)
+    print(f"⬇️ модели: {gb:.1f} ГБ за {state['download_s']} с", flush=True)
+    return files
+
+
+def _progress(done):
+    while not done.wait(5):
+        used = subprocess.run("du -s -B1 /workspace/dl /workspace/models 2>/dev/null | awk '{s+=$1} END {print s+0}'",
+                              shell=True, capture_output=True, text=True).stdout.strip()
+        state["message"] = f"ставлю Neo, скачано {int(used or 0) / 1e9:.1f} ГБ"
+
+
+# ---------- настройки и запуск ----------
+
+def write_config(model, encoder, vae):
+    """Чтобы при первом открытии уже были выбраны пресет Krea 2 Turbo, модель, энкодер и VAE."""
+    path = f"{NEO}/config.json"
+    cfg = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    name, modules = os.path.basename(model), sorted([encoder, vae])
+    cfg.update(sd_model_checkpoint=name, forge_additional_modules=modules, forge_preset=PRESET,
+               forge_preset_models={PRESET: {"checkpoint": name, "modules": modules}})
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=1)
+
+
+def serve():
+    """Neo; упал или нажали перезапуск в интерфейсе — поднимаем снова (не чаще раза в 10 с)."""
+    env = {**os.environ, "PATH": f"{VENV}/bin:{UV}:{os.environ['PATH']}", "VIRTUAL_ENV": VENV,
+           "UV_LINK_MODE": "copy", "PYTHONUNBUFFERED": "1"}
+    for k in ("VPS_SSH_KEY_B64", "VPS_SSH_KEY", "SUD_PROG_TOKEN"):   # чужому коду наши ключи ни к чему
+        env.pop(k, None)
+    cmd = [f"{VENV}/bin/python", "launch.py", "--uv", "--api", "--port", str(PORT), "--model-ref", NEO_MODELS]
+    fails = 0
+    while True:
+        t = time.time()
+        with open(LOG, "ab") as f:
+            rc = subprocess.run(cmd, cwd=NEO, env=env, stdout=f, stderr=subprocess.STDOUT).returncode
+        fails = fails + 1 if state["stage"] != "ready" and time.time() - t < 900 else 0
+        if fails >= 2:
+            raise RuntimeError(f"Neo не запускается (код {rc}): {' | '.join(tail(3))[:300]}")
+        stage("restarting", f"Neo остановился (код {rc}), поднимаю снова")
+        time.sleep(10)
+
+
+def _get(path, timeout=5):
+    with urllib.request.urlopen(f"http://127.0.0.1:{PORT}{path}", timeout=timeout) as r:
+        return json.load(r)
+
+
+def _watch():
+    """ready — когда ответил API; рисует (job_count > 0) → отметка активности."""
+    misses = 0
+    while True:
+        try:
+            st = _get("/sdapi/v1/progress?skip_current_image=true", 20)["state"]
+            misses = 0
+            if state["stage"] != "ready":
+                active["at"] = time.time()
+                stage("ready", "Forge Neo запущен")
+            if st.get("job_count") or st.get("job"):
+                active["at"] = time.time()
+        except Exception:
+            misses += 1
+            if state["stage"] == "ready" and misses >= 6:
+                stage("restarting", "Neo не отвечает")
+        time.sleep(3)
+
+
+class _Prog(BaseHTTPRequestHandler):
+    def do_GET(self):
+        tok = os.environ.get("SUD_PROG_TOKEN", "")
+        what = self.path.split("?")[0].rstrip("/")
+        if not tok or what not in (f"/{tok}/status", f"/{tok}/log", f"/{tok}/gpu"):
+            self.send_error(404)
+            return
+        if what.endswith("/status"):
+            body = json.dumps({**state, "log_ago": round(time.time() - active["at"])}).encode()
+        elif what.endswith("/log"):
+            body = "\n".join(tail(150)).encode()
+        else:
+            body = subprocess.run("nvidia-smi", shell=True, capture_output=True).stdout
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json" if what.endswith("/status") else "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+def main(vps_host="128.140.12.50"):
+    os.makedirs("/content", exist_ok=True)
+    os.makedirs(f"{NEO_MODELS}/Lora", exist_ok=True)   # сюда — LoRA для Krea 2 (шаг 2)
+    threading.Thread(target=lambda: ThreadingHTTPServer(("0.0.0.0", runpod.PROG_PORT), _Prog).serve_forever(),
+                     daemon=True).start()
+    done = threading.Event()
+    try:
+        url = os.environ.get("SUD_MODEL", "").strip()
+        if url:
+            parse_model(url)   # кривая ссылка — сразу ошибка, а не после установки
+        runpod._ensure_system()
+        runpod._secrets_from_env()
+        stage("tunnel", "туннель на VPS → colab.period.pp.ua")
+        colab.tunnel(vps_host, port=PORT, write_auth=False)   # рано: если установка сломается, на под можно зайти
+        stage("models", "ставлю Neo и качаю модели")
+        threading.Thread(target=_progress, args=(done,), daemon=True).start()
+        with ThreadPoolExecutor(2) as ex:
+            a, b = ex.submit(install), ex.submit(download, url)
+            a.result()
+            files = b.result()
+        done.set()
+        write_config(*files)
+        stage("launch", "первый запуск Forge Neo (доставляет библиотеки)")
+        threading.Thread(target=_watch, daemon=True).start()
+        serve()
+    except Exception as e:
+        done.set()
+        stage("error", f"{type(e).__name__}: {e}")
+        raise
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:
+        import traceback   # не выходим: пульт увидит этап error и выключит под
+        traceback.print_exc()
+        while True:
+            time.sleep(3600)
