@@ -40,6 +40,10 @@ HF = "Comfy-Org/Krea-2"
 MODEL = (HF, "diffusion_models/krea2_turbo_int8_convrot.safetensors")
 ENCODER = (HF, "text_encoders/qwen3vl_4b_int8_convrot.safetensors")
 VAE = (HF, "vae/qwen_image_vae.safetensors")
+# Второй энкодер на выбор (Heretic, без отказов) — выбирается в Neo в поле «VAE / Text Encoder», основной остаётся родной.
+# Репозиторий чужой и новый, поэтому версия закреплена.
+EXTRA_ENCODER = ("NekoPatsu/Qwen3-VL-4B-TextEncoder", "Qwen3-VL-4B-Heretic-int-quality.safetensors",
+                 "5203114cd3d773b150b20cd8ab86d7ea63b6e687")
 
 state = runpod.state
 stage = runpod.stage
@@ -105,11 +109,11 @@ def parse_model(url):
     return m.group(1), urllib.parse.unquote(m.group(2))
 
 
-def fetch(repo, path, folder):
+def fetch(repo, path, folder, revision=None):
     from huggingface_hub import hf_hub_download
     dest = f"{NEO_MODELS}/{folder}/{os.path.basename(path)}"
     if not os.path.exists(dest):
-        got = hf_hub_download(repo, path, local_dir="/workspace/dl")
+        got = hf_hub_download(repo, path, revision=revision, local_dir="/workspace/dl")
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         os.replace(got, dest)
     return dest
@@ -118,12 +122,24 @@ def fetch(repo, path, folder):
 NEO_MODELS = "/workspace/models"   # отдельно от Neo: качаем, пока он ещё клонируется
 
 
+def fetch_extra():
+    """Необязательный файл: не скачался — рисуем с родным энкодером, запуск не срываем."""
+    repo, path, rev = EXTRA_ENCODER
+    try:
+        return fetch(repo, path, "text_encoder", rev)
+    except Exception as e:
+        print(f"⚠️ второй энкодер не скачался: {type(e).__name__}: {str(e)[:200]}", flush=True)
+        return None
+
+
 def download(url):
     t = time.time()
     jobs = [(*(parse_model(url) if url else MODEL), "Stable-diffusion"), (*ENCODER, "text_encoder"), (*VAE, "VAE")]
-    with ThreadPoolExecutor(3) as ex:
+    with ThreadPoolExecutor(4) as ex:
+        extra = ex.submit(fetch_extra)
         files = list(ex.map(lambda j: fetch(*j), jobs))
-    gb = sum(os.path.getsize(f) for f in files) / 1e9
+        extra = extra.result()
+    gb = sum(os.path.getsize(f) for f in files + ([extra] if extra else [])) / 1e9
     state["download_s"] = round(time.time() - t)
     print(f"⬇️ модели: {gb:.1f} ГБ за {state['download_s']} с", flush=True)
     return files
