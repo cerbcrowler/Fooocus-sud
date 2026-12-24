@@ -12,6 +12,7 @@ Neo слушает только 127.0.0.1 → туннель → colab.period.pp
 Запуск (команда пода): python3 -m sud.neo
 """
 
+import ast
 import json
 import os
 import re
@@ -62,6 +63,7 @@ def tail(n):
             text = f.read().decode("utf-8", "replace")
     except OSError:
         return []
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text)
     return [x.rstrip() for x in re.split(r"[\r\n]+", text) if x.strip()][-n:]
 
 
@@ -137,6 +139,11 @@ def write_config(model, encoder, vae):
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             cfg = json.load(f)
+    # метка версии настроек: без неё Neo решает, что config.json от старой версии, и не стартует
+    with open(f"{NEO}/modules/launch_utils.py", encoding="utf-8") as f:
+        m = re.search(r"^\s*VERSION_UID\b[^=]*=\s*(.+?)\s*(?:#.*)?$", f.read(), re.M)
+    if m:
+        cfg["VERSION_UID"] = ast.literal_eval(m.group(1))
     name, modules = os.path.basename(model), sorted([encoder, vae])
     cfg.update(sd_model_checkpoint=name, forge_additional_modules=modules, forge_preset=PRESET,
                forge_preset_models={PRESET: {"checkpoint": name, "modules": modules}})
