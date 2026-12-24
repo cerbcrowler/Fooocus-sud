@@ -46,3 +46,20 @@
     onUiLoaded(paint);
     onAfterUiUpdate(paint);
 })();
+
+// Вкладка civitai: убираем эмодзи перед надписями («🧹 Clear results» → «Clear results»).
+(function () {
+    const LEAD = /^\s*(?:\p{Extended_Pictographic}\uFE0F?\s*|[✖]\s*)+(?=\S)/u;
+    function strip() {
+        const tab = document.getElementById('tab_civitai_interface_neo');
+        if (!tab || !tab.offsetParent) return;
+        for (const el of tab.querySelectorAll('button, h2, h3, strong, label span, .label-wrap span')) {
+            if (el.closest('.civmodelcard, #civitai_preview_html, #local_preview_html')) continue;
+            const n = [...el.childNodes].find(x => x.nodeType === 3 && x.data.trim());
+            if (n && LEAD.test(n.data)) n.data = n.data.replace(LEAD, '');
+        }
+    }
+    onUiLoaded(strip);
+    onAfterUiUpdate(strip);
+    onUiTabChange(strip);
+})();

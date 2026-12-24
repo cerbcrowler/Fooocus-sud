@@ -164,6 +164,49 @@ html:has(body.dark) { color-scheme: dark; scrollbar-color: #665c54 #282828; }
     .image-buttons { gap: 6px !important; }
 }
 
+/* ═════ вкладка civitai (расширение sd-civitai-browser-neo) ═════ */
+#tab_civitai_interface_neo {
+    #browser_header + *, .prose h2 { margin-top: 0; }
+    #select_all_models_container { align-items: center; justify-content: flex-end; gap: 8px; }
+    #select_all_models, #clear_results_btn { margin: 0; align-self: center; flex: 0 0 auto; width: auto; min-width: 0 !important; height: 38px; min-height: 0; padding: 0 14px; font-size: 14px; white-space: nowrap; }
+    .card-legend { background: var(--s-surface); border-color: var(--s-line); color: var(--s-muted); }
+    .card-legend * { color: var(--s-muted); }
+    .card-legend .legend-dot.cross-family { border-color: var(--s-link); box-shadow: none; }
+    .card-legend .legend-dot { border-color: var(--s-line-2); box-shadow: none; }
+    .card-legend .legend-dot.installed { border-color: var(--s-accent); }
+    .card-legend .legend-dot.outdated { border-color: var(--s-warn); }
+    .civmodelcardinstalled { box-shadow: 0 0 0 2px var(--s-accent); }
+    .civmodelcard { border-radius: 12px; }
+    .civmodelcard .model-type-badge * { color: inherit; }
+    .civmodelcard:has(.model-checkbox:checked) { border-color: var(--s-brand); }
+    .model-checkbox:checked + .custom-checkbox { border-color: var(--s-brand); box-shadow: none; }
+    .civmodelcardcrossfamily { box-shadow: 0 0 2px 2px var(--s-link); }
+    /* плашки на карточках лежат поверх картинок — цвета одинаковые в обеих темах */
+    .badges-container > *, .status-badge { box-shadow: none !important; border-color: transparent !important; }
+    .badges-container .model-type-badge, .badges-container .nsfw-badge { background: rgb(40 40 40 / 0.85); color: #ebdbb2; }
+    .badges-container .versions-badge { background: #458588; color: #fbf1c7 !important; }
+    .badges-container .paid-badge { background: #fabd2f; color: #282828 !important; }
+    .badges-container .early-access-badge { background: #d65d0e; color: #fbf1c7 !important; }
+    .status-badge.new, .status-badge.updated { background: #79740e; color: #fbf1c7; }
+    .source-badge.source-civarchive { background: #8f3f71; }
+    .mode-pill-active, .update-mode-card { border-color: var(--s-brand) !important; }
+    .update-mode-card, .update-card-thumb { background: var(--s-surface); }
+    .civupdate-btn-all, .update-card-btn { background: var(--s-brand); color: var(--s-brand-fg); }
+}
+/* картинки фильтра и поиска расширение красит один раз при загрузке — после кнопки солнце/луна цвет не тот, поэтому задаём сами */
+:is(#refreshBtn, #refreshBtnL) > img, :is(#filterBox, #filterBoxL) > button:nth-child(2) { filter: brightness(0) opacity(0.75); }
+.dark :is(#refreshBtn, #refreshBtnL) > img, .dark :is(#filterBox, #filterBoxL) > button:nth-child(2) { filter: brightness(0) invert(1) opacity(0.85); }
+@media (max-width: 640px) {
+    #tab_civitai_interface_neo .civmodellist { gap: 10px; padding: 8px 0; }
+    #tab_civitai_interface_neo .civmodellist .civmodelcard { width: calc(50% - 6px) !important; }
+}
+/* карточка модели: и во вкладке, и во всплывающем окне */
+:is(#civitai_preview_html, #local_preview_html, .civitai-overlay) {
+    .page-label, .uploader-label, .version-info-block dt, .browser-source-block dt, .civitai-meta dt, .civitai-meta-btn dt, .lora-tag-row .trigger-word-text { color: var(--s-brand) !important; }
+    .browser-source-block, .permissions-block { background: var(--s-surface); border-color: var(--s-line); }
+    a { color: var(--s-link); }
+}
+
 /* ═════ иконки Lucide (ISC License, © Lucide Contributors) — собрано build-icons.mjs, руками не править ═════ */
 [data-sic="arrow-left-right"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M8 3 4 7l4 4'/%3e%3cpath d='M4 7h16'/%3e%3cpath d='m16 21 4-4-4-4'/%3e%3cpath d='M20 17H4'/%3e%3c/svg%3e"); }
 [data-sic="arrow-up-down"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='m21 16-4 4-4-4'/%3e%3cpath d='M17 20V4'/%3e%3cpath d='m3 8 4-4 4 4'/%3e%3cpath d='M7 4v16'/%3e%3c/svg%3e"); }

@@ -4,6 +4,7 @@
 
     SUD_PROG_TOKEN    секретный путь информатора: GET :7866/<токен>/status | /log | /gpu
     VPS_SSH_KEY_B64   ключ туннеля на VPS (урезанный: только туннель, без шелла)
+    CIVITAI_TOKEN     ключ civitai для вкладки «CivitAI Browser Neo» — необязательно (без него часть моделей не скачать)
     SUD_MODEL         модель вместо стандартной (ссылка HF на .safetensors) — необязательно
 
 Google Drive здесь НЕ используется: ни LoRA, ни настройки (это проба «как есть»).
@@ -44,6 +45,10 @@ VAE = (HF, "vae/qwen_image_vae.safetensors")
 # Репозиторий чужой и новый, поэтому версия закреплена.
 EXTRA_ENCODER = ("NekoPatsu/Qwen3-VL-4B-TextEncoder", "Qwen3-VL-4B-Heretic-int-quality.safetensors",
                  "5203114cd3d773b150b20cd8ab86d7ea63b6e687")
+
+# Вкладка civitai: поиск и скачивание LoRA/чекпоинтов в работающий Neo. Чужой код → версия закреплена.
+CIVITAI_REPO, CIVITAI_SHA = "https://github.com/eduardoabreu81/sd-civitai-browser-neo", "9c2b430190bd9aad368dcd7c6d9573efd1421262"
+CIVITAI_DIR = f"{NEO}/extensions/sd-civitai-browser-neo"
 
 state = runpod.state
 stage = runpod.stage
@@ -164,6 +169,26 @@ def install_theme():
         print(f"⚠️ тема не подключилась: {e}", flush=True)
 
 
+def install_civitai():
+    """Браузер civitai. Не поставился — рисуем без него, запуск не срываем."""
+    try:
+        run(f"git clone -q {CIVITAI_REPO} {CIVITAI_DIR} && git -C {CIVITAI_DIR} checkout -q {CIVITAI_SHA}", "браузер civitai")
+        # aria2 открывает порт с паролем из исходников и не проверяет сертификаты: вместо программы — пустышка (+ use_aria2: false)
+        shutil.rmtree(f"{CIVITAI_DIR}/aria2", ignore_errors=True)
+        os.makedirs(f"{CIVITAI_DIR}/aria2/lin")
+        open(f"{CIVITAI_DIR}/aria2/lin/aria2", "w").close()
+        run(f"{UV}/uv pip install --python {VENV}/bin/python send2trash ZipUnicode beautifulsoup4 packaging pysocks",
+            "библиотеки браузера civitai", {"UV_LINK_MODE": "copy"})
+        os.makedirs(f"{CIVITAI_DIR}/config_states", exist_ok=True)
+        with open(f"{CIVITAI_DIR}/config_states/civitai_browser_defaults.json", "w", encoding="utf-8") as f:
+            json.dump({"content_type": ["LORA", "Checkpoint"], "base_model": ["Krea 2", "Krea 2 Turbo"],
+                       "time_period": "All Time", "sort_by": "Most Downloaded", "exact_search": False}, f, indent=1)
+        print("🧩 браузер civitai подключён", flush=True)
+    except Exception as e:
+        shutil.rmtree(CIVITAI_DIR, ignore_errors=True)   # недоставленный или незакреплённый код не запускаем
+        print(f"⚠️ браузер civitai не подключился: {type(e).__name__}: {str(e)[:200]}", flush=True)
+
+
 def write_config(model, encoder, vae):
     """Чтобы при первом открытии уже были выбраны пресет Krea 2 Turbo, модель, энкодер и VAE."""
     path = f"{NEO}/config.json"
@@ -179,15 +204,19 @@ def write_config(model, encoder, vae):
     name, modules = os.path.basename(model), sorted([encoder, vae])
     cfg.update(sd_model_checkpoint=name, forge_additional_modules=modules, forge_preset=PRESET,
                forge_preset_models={PRESET: {"checkpoint": name, "modules": modules}})
+    cfg["use_aria2"] = False
+    if os.environ.get("CIVITAI_TOKEN"):
+        cfg["custom_api_key"] = os.environ["CIVITAI_TOKEN"]
     with open(path, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=1)
+    os.chmod(path, 0o600)
 
 
 def serve():
     """Neo; упал или нажали перезапуск в интерфейсе — поднимаем снова (не чаще раза в 10 с)."""
     env = {**os.environ, "PATH": f"{VENV}/bin:{UV}:{os.environ['PATH']}", "VIRTUAL_ENV": VENV,
            "UV_LINK_MODE": "copy", "PYTHONUNBUFFERED": "1"}
-    for k in ("VPS_SSH_KEY_B64", "VPS_SSH_KEY", "SUD_PROG_TOKEN"):   # чужому коду наши ключи ни к чему
+    for k in ("VPS_SSH_KEY_B64", "VPS_SSH_KEY", "SUD_PROG_TOKEN", "CIVITAI_TOKEN"):   # чужому коду наши ключи ни к чему
         env.pop(k, None)
     cmd = [f"{VENV}/bin/python", "launch.py", "--uv", "--api", "--skip-version-check", "--port", str(PORT), "--theme", "dark",
            "--model-ref", NEO_MODELS]
@@ -273,6 +302,7 @@ def main(vps_host="128.140.12.50"):
         done.set()
         write_config(*files)
         install_theme()
+        install_civitai()
         stage("launch", "первый запуск Forge Neo (доставляет библиотеки)")
         threading.Thread(target=_watch, daemon=True).start()
         serve()
