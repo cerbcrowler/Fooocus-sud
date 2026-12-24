@@ -7,7 +7,7 @@
     SUD_MODEL         модель вместо стандартной (ссылка HF на .safetensors) — необязательно
 
 Google Drive здесь НЕ используется: ни LoRA, ни настройки (это проба «как есть»).
-Neo слушает только 127.0.0.1 → туннель → colab.period.pp.ua (вход через Google стоит на VPS).
+Neo слушает только 127.0.0.1 → туннель → colab.period.pp.ua (вход по паролю стоит на VPS).
 
 Запуск (команда пода): python3 -m sud.neo
 """
@@ -69,10 +69,12 @@ def tail(n):
 
 # ---------- установка ----------
 
-# Neo сам берёт torch под CUDA 13 (нужен свежий драйвер машины). cu126 — как в Dockerfile самого Neo:
-# работает и на старых драйверах, и на новых
-TORCH = "torch torchvision"
-TORCH_INDEX = "https://download.pytorch.org/whl/cu126"
+def pick_torch(smi):
+    """Сборка PyTorch под драйвер машины. 24.12 на A40: с cu126 модуль comfy-kitchen не видит карту и int8 рисует
+    24 с, с cu130 — 7,4 с (1024x1024, 8 шагов). Драйвер старее CUDA 13 — остаётся cu126 (медленно, но работает)."""
+    m = re.search(r"CUDA Version:\s*(\d+)", smi)
+    cu = "cu130" if m and int(m.group(1)) >= 13 else "cu126"
+    return cu, f"torch==2.14.1+{cu} torchvision==0.29.1+{cu}", f"https://download.pytorch.org/whl/{cu}"
 
 
 def install():
@@ -82,11 +84,14 @@ def install():
     runpod._retry(f"curl -LsSf https://astral.sh/uv/install.sh | UV_UNMANAGED_INSTALL={UV} sh", "uv")
     if not os.path.exists(NEO):
         runpod._retry(f"git clone -q --depth 1 -b neo {NEO_REPO} {NEO}", "Forge Neo")
+    smi = subprocess.run("nvidia-smi", shell=True, capture_output=True, text=True).stdout
+    cu, spec, index = pick_torch(smi)
+    state["torch"] = cu
     env = {"UV_LINK_MODE": "copy", "UV_HTTP_TIMEOUT": "120"}
     run(f"{UV}/uv venv {VENV} --python 3.13 --seed --allow-existing", "Python 3.13", env)
-    run(f"{UV}/uv pip install --python {VENV}/bin/python {TORCH} --index-url {TORCH_INDEX}", "PyTorch", env)
+    run(f"{UV}/uv pip install --python {VENV}/bin/python {spec} --index-url {index}", f"PyTorch {cu}", env)
     state["install_s"] = round(time.time() - t)
-    print(f"🧰 Neo и PyTorch поставлены за {state['install_s']} с", flush=True)
+    print(f"🧰 Neo и PyTorch {cu} поставлены за {state['install_s']} с", flush=True)
 
 
 # ---------- модели ----------
@@ -157,7 +162,7 @@ def serve():
            "UV_LINK_MODE": "copy", "PYTHONUNBUFFERED": "1"}
     for k in ("VPS_SSH_KEY_B64", "VPS_SSH_KEY", "SUD_PROG_TOKEN"):   # чужому коду наши ключи ни к чему
         env.pop(k, None)
-    cmd = [f"{VENV}/bin/python", "launch.py", "--uv", "--api", "--port", str(PORT), "--model-ref", NEO_MODELS]
+    cmd = [f"{VENV}/bin/python", "launch.py", "--uv", "--api", "--skip-version-check", "--port", str(PORT), "--model-ref", NEO_MODELS]
     fails = 0
     while True:
         t = time.time()
