@@ -1,0 +1,210 @@
+/* sudden-theme для Forge Neo: Gruvbox Light / Gruvbox Dark.
+ * Цвета — из общего файла sudden-theme.css (темы gruvbox-light, gruvbox-dark).
+ * Светлая = :root, тёмная = .dark (класс на body ставит Gradio). Кнопка ☀️/🌙 — javascript/sudden.js */
+
+/* ───────── палитра ───────── */
+:root, .dark {
+    --neutral-50: #f9f5d7;  --neutral-100: #f2e5bc; --neutral-200: #ebdbb2; --neutral-300: #d5c4a1;
+    --neutral-400: #a89984; --neutral-500: #928374; --neutral-600: #665c54; --neutral-700: #504945;
+    --neutral-800: #3c3836; --neutral-900: #32302f; --neutral-950: #282828;
+}
+:root {
+    color-scheme: light;
+    --s-bg: #fbf1c7; --s-surface: #f9f5d7; --s-surface-2: #ebdbb2; --s-line: #d5c4a1; --s-line-2: #bdae93;
+    --s-fg: #3c3836; --s-muted: #665c54; --s-brand: #af3a03; --s-brand-hover: #8f2f02; --s-brand-fg: #fbf1c7;
+    --s-accent: #427b58; --s-link: #076678; --s-visited: #8f3f71; --s-bad: #9d0006; --s-warn: #b57614;
+    --s-soft: rgb(175 58 3 / 0.14); --s-shadow: 0 1px 3px rgb(60 56 54 / 0.12);
+    --primary-50: #fbf1c7; --primary-100: #f9e0b5; --primary-200: #f5c78e; --primary-300: #f0a35a; --primary-400: #d65d0e;
+    --primary-500: #af3a03; --primary-600: #af3a03; --primary-700: #8f2f02; --primary-800: #732602; --primary-900: #5a1e02; --primary-950: #451702;
+    --secondary-50: #eef0d6; --secondary-100: #d9e2cd; --secondary-200: #b4ccc0; --secondary-300: #83a598; --secondary-400: #458588;
+    --secondary-500: #076678; --secondary-600: #076678; --secondary-700: #065a69; --secondary-800: #054b58; --secondary-900: #043c46; --secondary-950: #032d35;
+    --checkbox-check: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='%23fbf1c7' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12.207 4.793a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-2-2a1 1 0 011.414-1.414L6.5 9.086l4.293-4.293a1 1 0 011.414 0z'/%3e%3c/svg%3e");
+    --radio-circle: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='%23fbf1c7' xmlns='http://www.w3.org/2000/svg'%3e%3ccircle cx='8' cy='8' r='3'/%3e%3c/svg%3e");
+}
+.dark {
+    color-scheme: dark;
+    --s-bg: #282828; --s-surface: #32302f; --s-surface-2: #3c3836; --s-line: #504945; --s-line-2: #665c54;
+    --s-fg: #ebdbb2; --s-muted: #a89984; --s-brand: #fabd2f; --s-brand-hover: #ffd15c; --s-brand-fg: #282828;
+    --s-accent: #8ec07c; --s-link: #83a598; --s-visited: #d3869b; --s-bad: #fb4934; --s-warn: #fe8019;
+    --s-soft: rgb(250 189 47 / 0.16); --s-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+    --primary-50: #fdf4d8; --primary-100: #fbe8b0; --primary-200: #fbdb87; --primary-300: #fbce5e; --primary-400: #fabd2f;
+    --primary-500: #fabd2f; --primary-600: #fabd2f; --primary-700: #d79921; --primary-800: #b57614; --primary-900: #8a5a10; --primary-950: #5e3d0b;
+    --secondary-50: #eaf0ed; --secondary-100: #d3dfda; --secondary-200: #bccec7; --secondary-300: #a5bdb3; --secondary-400: #9fbdb0;
+    --secondary-500: #83a598; --secondary-600: #83a598; --secondary-700: #458588; --secondary-800: #366a6c; --secondary-900: #285051; --secondary-950: #1c3839;
+    --checkbox-check: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='%23282828' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12.207 4.793a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-2-2a1 1 0 011.414-1.414L6.5 9.086l4.293-4.293a1 1 0 011.414 0z'/%3e%3c/svg%3e");
+    --radio-circle: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='%23282828' xmlns='http://www.w3.org/2000/svg'%3e%3ccircle cx='8' cy='8' r='3'/%3e%3c/svg%3e");
+}
+
+/* ───────── переменные Gradio (одинаково для обоих режимов) ───────── */
+:root, .dark {
+    --body-background-fill: var(--s-bg); --background-fill-primary: var(--s-bg); --background-fill-secondary: var(--s-surface);
+    --body-text-color: var(--s-fg); --body-text-color-subdued: var(--s-muted);
+    --block-title-text-color: var(--s-fg); --block-label-text-color: var(--s-fg); --block-info-text-color: var(--s-muted);
+    --block-label-background-fill: var(--s-surface); --block-border-color: var(--s-line); --block-label-border-color: var(--s-line);
+    --panel-background-fill: var(--s-surface); --panel-border-color: var(--s-line);
+    --border-color-primary: var(--s-line); --border-color-accent: var(--s-brand); --border-color-accent-subdued: var(--s-line-2);
+    --color-accent: var(--s-brand); --color-accent-soft: var(--s-soft); --loader-color: var(--s-brand); --slider-color: var(--s-brand);
+    --link-text-color: var(--s-link); --link-text-color-hover: var(--s-link); --link-text-color-active: var(--s-link); --link-text-color-visited: var(--s-visited);
+    --code-background-fill: var(--s-surface-2); --stat-background-fill: var(--s-brand);
+
+    --input-background-fill: var(--s-surface); --input-background-fill-focus: var(--s-surface); --input-background-fill-hover: var(--s-surface);
+    --input-border-color: var(--s-line); --input-border-color-hover: var(--s-line-2); --input-border-color-focus: var(--s-brand);
+    --input-placeholder-color: var(--s-muted); --input-shadow: none; --input-shadow-focus: 0 0 0 2px var(--s-soft);
+
+    --checkbox-background-color: var(--s-surface); --checkbox-background-color-hover: var(--s-surface-2); --checkbox-background-color-focus: var(--s-surface);
+    --checkbox-background-color-selected: var(--s-brand); --checkbox-border-color: var(--s-line-2); --checkbox-border-color-hover: var(--s-brand);
+    --checkbox-border-color-focus: var(--s-brand); --checkbox-border-color-selected: var(--s-brand);
+    --checkbox-label-background-fill: var(--s-surface); --checkbox-label-background-fill-hover: var(--s-surface-2); --checkbox-label-background-fill-selected: var(--s-surface-2);
+    --checkbox-label-border-color: var(--s-line); --checkbox-label-border-color-hover: var(--s-line-2);
+    --checkbox-label-text-color: var(--s-fg); --checkbox-label-text-color-selected: var(--s-fg);
+
+    --button-primary-background-fill: var(--s-brand); --button-primary-background-fill-hover: var(--s-brand-hover);
+    --button-primary-border-color: var(--s-brand); --button-primary-border-color-hover: var(--s-brand-hover);
+    --button-primary-text-color: var(--s-brand-fg); --button-primary-text-color-hover: var(--s-brand-fg);
+    --button-secondary-background-fill: var(--s-surface-2); --button-secondary-background-fill-hover: var(--s-line);
+    --button-secondary-border-color: var(--s-line); --button-secondary-border-color-hover: var(--s-line-2);
+    --button-secondary-text-color: var(--s-fg); --button-secondary-text-color-hover: var(--s-fg);
+    --button-cancel-background-fill: var(--s-bad); --button-cancel-background-fill-hover: var(--s-bad); --button-cancel-border-color: var(--s-bad); --button-cancel-text-color: var(--s-bg);
+    --button-shadow: none; --button-shadow-hover: none; --shadow-drop: none; --shadow-drop-lg: var(--s-shadow);
+
+    --table-border-color: var(--s-line); --table-even-background-fill: var(--s-bg); --table-odd-background-fill: var(--s-surface); --table-row-focus: var(--s-soft);
+    --error-background-fill: var(--s-surface); --error-border-color: var(--s-bad); --error-text-color: var(--s-bad); --error-icon-color: var(--s-bad);
+    --radius-lg: 10px; --button-large-radius: 12px;
+}
+html { background-color: #fbf1c7 !important; }
+html:has(body.dark) { background-color: #282828 !important; }
+
+/* ───────── места, где у Neo цвета прописаны жёстко ───────── */
+.gradio-dropdown ul.options { background: var(--s-surface) !important; border: 1px solid var(--s-line); color: var(--s-fg); }
+.gradio-dropdown ul.options li.item:hover, .gradio-dropdown ul.options li.item.active { background-color: var(--s-surface-2) !important; }
+.gradio-dropdown ul.options li.item.selected, .dark .gradio-dropdown ul.options li.item.selected { background-color: var(--s-soft); color: var(--s-fg); }
+
+.block.token-counter span { border: 1px solid var(--s-line) !important; box-shadow: none; color: var(--s-muted); }
+.block.token-counter.error span { border-color: var(--s-bad) !important; box-shadow: none; color: var(--s-bad); }
+
+.gradio-button.generate-box-skip, .gradio-button.generate-box-interrupt, .gradio-button.generate-box-interrupting { background: var(--s-surface-2); color: var(--s-fg); }
+.gradio-button.generate-box-skip:hover, .gradio-button.generate-box-interrupt:hover, .gradio-button.generate-box-interrupting:hover { background: var(--s-line); }
+.progressDiv, .dark .progressDiv { background: var(--s-surface-2); }
+.progressDiv .progress { background: var(--s-brand); color: var(--s-brand-fg); }
+
+.html-log .performance { color: var(--s-muted); }
+table.popup-table td, #tab_extensions table td, #tab_extensions table th { border-color: var(--s-line); }
+table.popup-table .muted { color: var(--s-muted); }
+.ui-defaults-none { color: var(--s-muted) !important; }
+#settings .settings-info { border-color: var(--s-line-2); }
+#extensions tr:hover td, #config_state_extensions tr:hover td, #available_extensions tr:hover td,
+.dark #extensions tr:hover td, .dark #config_state_extensions tr:hover td, .dark #available_extensions tr:hover td { background: var(--s-soft); }
+.global-popup-inner { background: var(--s-bg); }
+.extra-network-pane .card:hover { box-shadow: 0 0 0 3px var(--s-brand); }
+.extra-network-control .extra-network-control--enabled, .dark .extra-network-control .extra-network-control--enabled { background-color: var(--s-soft); }
+
+input[type="range"] { accent-color: var(--s-brand); background-color: var(--s-line) !important; }
+input[type="range"]::-webkit-slider-runnable-track { background-color: var(--s-line); }
+body { background-color: var(--s-bg) !important; }
+html { scrollbar-color: #bdae93 #fbf1c7; }
+html:has(body.dark) { color-scheme: dark; scrollbar-color: #665c54 #282828; }
+.tab-nav > button.selected { color: var(--s-brand) !important; font-weight: 600; }
+::selection { background: var(--s-brand); color: var(--s-brand-fg); }
+:focus-visible { outline-color: var(--s-brand); }
+
+/* ───────── кнопка ☀️ / 🌙 ───────── */
+#sudden-theme-toggle {
+    position: absolute; top: 10px; right: 12px; z-index: 50; width: 42px; height: 42px; border-radius: 12px;
+    border: none; background: transparent; color: var(--s-muted); cursor: pointer; padding: 0;
+}
+#sudden-theme-toggle:hover { background: var(--s-surface-2); color: var(--s-brand); }
+
+/* ───────── иконки вместо эмодзи: data-sic ставит javascript/sudden.js, сами рисунки — в конце файла ───────── */
+[data-sic] { font-size: 0 !important; }
+[data-sic]::before {
+    content: ""; display: inline-block; flex: none; width: 20px; height: 20px; vertical-align: middle;
+    background-color: currentColor; -webkit-mask: var(--sic) center / contain no-repeat; mask: var(--sic) center / contain no-repeat;
+}
+.gradio-button.tool[data-sic] {
+    display: inline-flex; align-items: center; justify-content: center; width: 38px; min-width: 38px !important; max-width: 38px; height: 38px; padding: 0;
+    background: transparent; border-color: transparent; color: var(--s-muted); border-radius: 10px; transition: background-color .15s, color .15s;
+}
+.gradio-button.tool[data-sic].hidden, .gradio-button.tool[data-sic].hide { display: none !important; }
+.gradio-button.tool[data-sic]:hover { background: var(--s-surface-2); color: var(--s-brand); }
+.gradio-button.tool[data-sic]:active { transform: scale(.92); }
+.label-wrap > .icon[data-sic]::before { width: 18px; height: 18px; background-color: var(--s-muted); }
+.reset-button[data-sic]::before { width: 14px; height: 14px; }
+#lightboxModal [data-sic]::before { width: 26px; height: 26px; }
+#lightboxModal .modalPrev[data-sic]::before, #lightboxModal .modalNext[data-sic]::before { width: 40px; height: 40px; }
+#quicksettings .quicksettings_row > button[data-sic] { margin-top: 26px; }   /* у Neo отступ в em, а шрифт у нас 0 */
+/* холст (img2img, ControlNet) */
+.forge-toolbar, .forge-toolbar-static { background: color-mix(in srgb, var(--s-surface) 88%, transparent); border-radius: 0 0 10px 0; color: var(--s-fg); }
+.forge-toolbar .forge-btn, .forge-toolbar-static .forge-btn { background: transparent; color: var(--s-fg); padding: 5px; border-radius: 8px; }
+.forge-toolbar .forge-btn:hover, .forge-toolbar-static .forge-btn:hover { background: var(--s-surface-2); color: var(--s-brand); }
+.forge-image-container:not(.plain) {
+    background-color: var(--s-surface); background-size: 20px 20px;
+    background-image: linear-gradient(45deg, var(--s-surface-2) 25%, transparent 25%, transparent 75%, var(--s-surface-2) 75%), linear-gradient(45deg, var(--s-surface-2) 25%, transparent 25%, transparent 75%, var(--s-surface-2) 75%);
+}
+.forge-btn[data-sic]::before { width: 18px; height: 18px; }
+
+/* ───────── телефон: поля шапки одно под другим, без налезания; поля по бокам уже ───────── */
+@media (max-width: 700px) {
+    #quicksettings .quicksettings_row { flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+    #quicksettings .quicksettings_row > div { flex: 1 1 100%; width: 100%; max-width: 100%; }
+    #quicksettings .quicksettings_row > div:first-child { flex: 0 0 calc(100% - 54px); max-width: calc(100% - 54px); }
+    #quicksettings .quicksettings_row > div:has(+ button) { flex: 1 1 calc(100% - 60px); width: auto; max-width: calc(100% - 50px); }
+    #quicksettings .quicksettings_row > button[data-sic] { margin: 0 0 2px; }
+    #sudden-theme-toggle { top: 32px; right: 10px; }
+    .gradio-container, .gradio-container > .main, .gradio-container .wrap > .contain { padding-left: 0 !important; padding-right: 0 !important; }
+    .gradio-container > .main { padding: 8px 10px 90px !important; }
+    /* Generate всегда под рукой: прилеплена к низу экрана (Interrupt/Skip живут в той же рамке) */
+    [id$="_results"].mobile > [id$="_generate_box"] {
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; width: 100% !important; min-width: 0;
+        padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: var(--s-bg); border-top: 1px solid var(--s-line);
+    }
+    [id$="_results"].mobile { margin-top: 28px; position: relative; z-index: 90; }
+    #txt2img_generate, #img2img_generate { min-height: 3.2em; }
+    #tabs > .tabitem { padding: 8px 6px !important; }
+    #tabs > .tab-nav > button { padding: 6px 10px; }
+    .image-buttons { gap: 6px !important; }
+}
+
+/* ═════ иконки Lucide (ISC License, © Lucide Contributors) — собрано build-icons.mjs, руками не править ═════ */
+[data-sic="arrow-left-right"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M8 3 4 7l4 4'/%3e%3cpath d='M4 7h16'/%3e%3cpath d='m16 21 4-4-4-4'/%3e%3cpath d='M20 17H4'/%3e%3c/svg%3e"); }
+[data-sic="arrow-up-down"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='m21 16-4 4-4-4'/%3e%3cpath d='M17 20V4'/%3e%3cpath d='m3 8 4-4 4 4'/%3e%3cpath d='M7 4v16'/%3e%3c/svg%3e"); }
+[data-sic="camera"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z'/%3e%3ccircle cx='12' cy='13' r='3'/%3e%3c/svg%3e"); }
+[data-sic="chevron-down"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='m6 9 6 6 6-6'/%3e%3c/svg%3e"); }
+[data-sic="chevron-left"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='m15 18-6-6 6-6'/%3e%3c/svg%3e"); }
+[data-sic="chevron-right"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='m9 18 6-6-6-6'/%3e%3c/svg%3e"); }
+[data-sic="chevron-up"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='m18 15-6-6-6 6'/%3e%3c/svg%3e"); }
+[data-sic="circle-question-mark"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3ccircle cx='12' cy='12' r='10'/%3e%3cpath d='M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3'/%3e%3cpath d='M12 17h.01'/%3e%3c/svg%3e"); }
+[data-sic="clipboard-paste"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M11 14h10'/%3e%3cpath d='M16 4h2a2 2 0 0 1 2 2v1.344'/%3e%3cpath d='m17 18 4-4-4-4'/%3e%3cpath d='M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113'/%3e%3crect x='8' y='2' width='8' height='4' rx='1'/%3e%3c/svg%3e"); }
+[data-sic="copy"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3crect width='14' height='14' x='8' y='8' rx='2' ry='2'/%3e%3cpath d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/%3e%3c/svg%3e"); }
+[data-sic="corner-right-up"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='m10 9 5-5 5 5'/%3e%3cpath d='M4 20h7a4 4 0 0 0 4-4V4'/%3e%3c/svg%3e"); }
+[data-sic="dices"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3crect width='12' height='12' x='2' y='10' rx='2' ry='2'/%3e%3cpath d='m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6'/%3e%3cpath d='M6 18h.01'/%3e%3cpath d='M10 14h.01'/%3e%3cpath d='M15 6h.01'/%3e%3cpath d='M18 9h.01'/%3e%3c/svg%3e"); }
+[data-sic="eye"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0'/%3e%3ccircle cx='12' cy='12' r='3'/%3e%3c/svg%3e"); }
+[data-sic="file-archive"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M13.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v11.5'/%3e%3cpath d='M14 2v5a1 1 0 0 0 1 1h5'/%3e%3cpath d='M8 12v-1'/%3e%3cpath d='M8 18v-2'/%3e%3cpath d='M8 7V6'/%3e%3ccircle cx='8' cy='20' r='2'/%3e%3c/svg%3e"); }
+[data-sic="folder-open"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2'/%3e%3c/svg%3e"); }
+[data-sic="grid-2x2"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M12 3v18'/%3e%3cpath d='M3 12h18'/%3e%3crect x='3' y='3' width='18' height='18' rx='2'/%3e%3c/svg%3e"); }
+[data-sic="hourglass"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M5 22h14'/%3e%3cpath d='M5 2h14'/%3e%3cpath d='M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22'/%3e%3cpath d='M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2'/%3e%3c/svg%3e"); }
+[data-sic="image"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3e%3ccircle cx='9' cy='9' r='2'/%3e%3cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3e%3c/svg%3e"); }
+[data-sic="list"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M3 5h.01'/%3e%3cpath d='M3 12h.01'/%3e%3cpath d='M3 19h.01'/%3e%3cpath d='M8 5h13'/%3e%3cpath d='M8 12h13'/%3e%3cpath d='M8 19h13'/%3e%3c/svg%3e"); }
+[data-sic="list-plus"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M16 5H3'/%3e%3cpath d='M11 12H3'/%3e%3cpath d='M16 19H3'/%3e%3cpath d='M18 9v6'/%3e%3cpath d='M21 12h-6'/%3e%3c/svg%3e"); }
+[data-sic="locate"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cline x1='2' x2='5' y1='12' y2='12'/%3e%3cline x1='19' x2='22' y1='12' y2='12'/%3e%3cline x1='12' x2='12' y1='2' y2='5'/%3e%3cline x1='12' x2='12' y1='19' y2='22'/%3e%3ccircle cx='12' cy='12' r='7'/%3e%3c/svg%3e"); }
+[data-sic="maximize-2"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M15 3h6v6'/%3e%3cpath d='m21 3-7 7'/%3e%3cpath d='m3 21 7-7'/%3e%3cpath d='M9 21H3v-6'/%3e%3c/svg%3e"); }
+[data-sic="minimize-2"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='m14 10 7-7'/%3e%3cpath d='M20 10h-6V4'/%3e%3cpath d='m3 21 7-7'/%3e%3cpath d='M4 14h6v6'/%3e%3c/svg%3e"); }
+[data-sic="moon"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401'/%3e%3c/svg%3e"); }
+[data-sic="paintbrush"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='m14.622 17.897-10.68-2.913'/%3e%3cpath d='M18.376 2.622a1 1 0 1 1 3.002 3.002L17.36 9.643a.5.5 0 0 0 0 .707l.944.944a2.41 2.41 0 0 1 0 3.408l-.944.944a.5.5 0 0 1-.707 0L8.354 7.348a.5.5 0 0 1 0-.707l.944-.944a2.41 2.41 0 0 1 3.408 0l.944.944a.5.5 0 0 0 .707 0z'/%3e%3cpath d='M9 8c-1.804 2.71-3.97 3.46-6.583 3.948a.507.507 0 0 0-.302.819l7.32 8.883a1 1 0 0 0 1.185.204C12.735 20.405 16 16.792 16 15'/%3e%3c/svg%3e"); }
+[data-sic="recycle"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M7 19H4.815a1.83 1.83 0 0 1-1.57-.881 1.785 1.785 0 0 1-.004-1.784L7.196 9.5'/%3e%3cpath d='M11 19h8.203a1.83 1.83 0 0 0 1.556-.89 1.784 1.784 0 0 0 0-1.775l-1.226-2.12'/%3e%3cpath d='m14 16-3 3 3 3'/%3e%3cpath d='M8.293 13.596 7.196 9.5 3.1 10.598'/%3e%3cpath d='m9.344 5.811 1.093-1.892A1.83 1.83 0 0 1 11.985 3a1.784 1.784 0 0 1 1.546.888l3.943 6.843'/%3e%3cpath d='m13.378 9.633 4.096 1.098 1.097-4.096'/%3e%3c/svg%3e"); }
+[data-sic="redo-2"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='m15 14 5-5-5-5'/%3e%3cpath d='M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13'/%3e%3c/svg%3e"); }
+[data-sic="refresh-cw"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8'/%3e%3cpath d='M21 3v5h-5'/%3e%3cpath d='M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16'/%3e%3cpath d='M8 16H3v5'/%3e%3c/svg%3e"); }
+[data-sic="rotate-ccw"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/%3e%3cpath d='M3 3v5h5'/%3e%3c/svg%3e"); }
+[data-sic="ruler"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z'/%3e%3cpath d='m14.5 12.5 2-2'/%3e%3cpath d='m11.5 9.5 2-2'/%3e%3cpath d='m8.5 6.5 2-2'/%3e%3cpath d='m17.5 15.5 2-2'/%3e%3c/svg%3e"); }
+[data-sic="save"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z'/%3e%3cpath d='M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7'/%3e%3cpath d='M7 3v4a1 1 0 0 0 1 1h7'/%3e%3c/svg%3e"); }
+[data-sic="scaling"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7'/%3e%3cpath d='M14 15H9v-5'/%3e%3cpath d='M16 3h5v5'/%3e%3cpath d='M21 3 9 15'/%3e%3c/svg%3e"); }
+[data-sic="scan"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M3 7V5a2 2 0 0 1 2-2h2'/%3e%3cpath d='M17 3h2a2 2 0 0 1 2 2v2'/%3e%3cpath d='M21 17v2a2 2 0 0 1-2 2h-2'/%3e%3cpath d='M7 21H5a2 2 0 0 1-2-2v-2'/%3e%3c/svg%3e"); }
+[data-sic="sparkles"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z'/%3e%3cpath d='M20 2v4'/%3e%3cpath d='M22 4h-4'/%3e%3ccircle cx='4' cy='20' r='2'/%3e%3c/svg%3e"); }
+[data-sic="square-pen"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7'/%3e%3cpath d='M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z'/%3e%3c/svg%3e"); }
+[data-sic="sun"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3ccircle cx='12' cy='12' r='4'/%3e%3cpath d='M12 2v2'/%3e%3cpath d='M12 20v2'/%3e%3cpath d='m4.93 4.93 1.41 1.41'/%3e%3cpath d='m17.66 17.66 1.41 1.41'/%3e%3cpath d='M2 12h2'/%3e%3cpath d='M20 12h2'/%3e%3cpath d='m6.34 17.66-1.41 1.41'/%3e%3cpath d='m19.07 4.93-1.41 1.41'/%3e%3c/svg%3e"); }
+[data-sic="swatch-book"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M11 17a4 4 0 0 1-8 0V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2Z'/%3e%3cpath d='M16.7 13H19a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7'/%3e%3cpath d='M 7 17h.01'/%3e%3cpath d='m11 8 2.3-2.3a2.4 2.4 0 0 1 3.404.004L18.6 7.6a2.4 2.4 0 0 1 .026 3.434L9.9 19.8'/%3e%3c/svg%3e"); }
+[data-sic="trash"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M10 11v6'/%3e%3cpath d='M14 11v6'/%3e%3cpath d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6'/%3e%3cpath d='M3 6h18'/%3e%3cpath d='M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'/%3e%3c/svg%3e"); }
+[data-sic="undo-2"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M9 14 4 9l5-5'/%3e%3cpath d='M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11'/%3e%3c/svg%3e"); }
+[data-sic="upload"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M12 3v12'/%3e%3cpath d='m17 8-5-5-5 5'/%3e%3cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3e%3c/svg%3e"); }
+[data-sic="x"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M18 6 6 18'/%3e%3cpath d='m6 6 12 12'/%3e%3c/svg%3e"); }
+[data-sic="zap"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3cpath d='M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z'/%3e%3c/svg%3e"); }
+[data-sic="zoom-in"] { --sic: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3e%3ccircle cx='11' cy='11' r='8'/%3e%3cline x1='21' x2='16.65' y1='21' y2='16.65'/%3e%3cline x1='11' x2='11' y1='8' y2='14'/%3e%3cline x1='8' x2='14' y1='11' y2='11'/%3e%3c/svg%3e"); }

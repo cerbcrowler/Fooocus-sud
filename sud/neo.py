@@ -16,6 +16,7 @@ import ast
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -137,6 +138,16 @@ def _progress(done):
 
 # ---------- настройки и запуск ----------
 
+def install_theme():
+    """Наша тема Gruvbox и иконки = расширение Neo. Не поставилась — рисуем в родном виде, запуск не срываем."""
+    try:
+        shutil.copytree(os.path.join(os.path.dirname(os.path.abspath(__file__)), "neo_theme"),
+                        f"{NEO}/extensions/sudden-theme", dirs_exist_ok=True)
+        print("🎨 тема Gruvbox подключена", flush=True)
+    except OSError as e:
+        print(f"⚠️ тема не подключилась: {e}", flush=True)
+
+
 def write_config(model, encoder, vae):
     """Чтобы при первом открытии уже были выбраны пресет Krea 2 Turbo, модель, энкодер и VAE."""
     path = f"{NEO}/config.json"
@@ -162,7 +173,8 @@ def serve():
            "UV_LINK_MODE": "copy", "PYTHONUNBUFFERED": "1"}
     for k in ("VPS_SSH_KEY_B64", "VPS_SSH_KEY", "SUD_PROG_TOKEN"):   # чужому коду наши ключи ни к чему
         env.pop(k, None)
-    cmd = [f"{VENV}/bin/python", "launch.py", "--uv", "--api", "--skip-version-check", "--port", str(PORT), "--model-ref", NEO_MODELS]
+    cmd = [f"{VENV}/bin/python", "launch.py", "--uv", "--api", "--skip-version-check", "--port", str(PORT), "--theme", "dark",
+           "--model-ref", NEO_MODELS]
     fails = 0
     while True:
         t = time.time()
@@ -244,6 +256,7 @@ def main(vps_host="128.140.12.50"):
             files = b.result()
         done.set()
         write_config(*files)
+        install_theme()
         stage("launch", "первый запуск Forge Neo (доставляет библиотеки)")
         threading.Thread(target=_watch, daemon=True).start()
         serve()
