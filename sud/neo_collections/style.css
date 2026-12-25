@@ -1,0 +1,149 @@
+/* Мои коллекции: цвета из sudden-theme (Gruvbox), без неё берутся цвета Gradio */
+#sudcol { --c-bg: var(--s-surface, var(--background-fill-secondary)); --c-2: var(--s-surface-2, var(--button-secondary-background-fill)); --c-line: var(--s-line, var(--border-color-primary));
+    --c-fg: var(--s-fg, var(--body-text-color)); --c-mut: var(--s-muted, var(--body-text-color-subdued)); --c-br: var(--s-brand, var(--color-accent)); --c-brfg: var(--s-brand-fg, #fff);
+    --c-bad: var(--s-bad, #c33); color: var(--c-fg); font-size: 14px; }
+#sudcol button, #sudcol input, #sudcol select { font: inherit; color: var(--c-fg); background: var(--c-2); border: 1px solid var(--c-line); border-radius: 8px; min-height: 36px; padding: 4px 12px; margin: 0; }
+#sudcol button { cursor: pointer; }
+#sudcol button:hover { border-color: var(--c-br); }
+#sudcol button:focus-visible, #sudcol input:focus-visible, #sudcol select:focus-visible, #sudcol a:focus-visible { outline: 2px solid var(--c-br); outline-offset: 1px; }
+#sudcol button:disabled { opacity: .5; cursor: default; }
+#sudcol .sc-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+#sudcol .sc-top input { flex: 1 1 200px; min-width: 0; background: var(--c-bg); }
+#sudcol .sc-free { color: var(--c-mut); white-space: nowrap; }
+#sudcol .sc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+#sudcol .sc-chip { border-radius: 99px; }
+#sudcol .sc-chip.on, #sudcol .sc-tool.on, #sudcol .sc-btn.main { background: var(--c-br); color: var(--c-brfg); border-color: var(--c-br); }
+#sudcol .sc-msg:not(:empty) { padding: 32px 8px; text-align: center; color: var(--c-mut); }
+#sudcol .sc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 12px; }
+#sudcol .sc-card { display: flex; flex-direction: column; min-width: 0; background: var(--c-bg); border: 1px solid var(--c-line); border-radius: 12px; overflow: hidden; }
+#sudcol .sc-card.have { border-color: var(--c-br); }
+#sudcol .sc-pic { position: relative; aspect-ratio: 4 / 5; background: var(--c-2); overflow: hidden; }
+#sudcol .sc-pic img { width: 100%; height: 100%; object-fit: cover; margin: 0; }
+#sudcol.sc-blur .sc-pic.adult img { filter: blur(28px); transform: scale(1.15); }
+#sudcol .sc-kind { position: absolute; left: 8px; top: 8px; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: rgb(40 40 40 / .8); color: #ebdbb2; }
+#sudcol .sc-paid { position: absolute; right: 8px; top: 8px; z-index: 1; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: var(--s-warn, #fe8019); color: var(--s-bg, #fff); }
+#sudcol .sc-body { display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 0; flex: 1; min-width: 0; }
+#sudcol .sc-name { font-weight: 600; color: var(--c-fg); text-decoration: none; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+#sudcol small { color: var(--c-mut); font-size: 12px; overflow-wrap: anywhere; }
+#sudcol small.bad { color: var(--c-bad); flex-basis: 100%; }
+#sudcol select { width: 100%; min-width: 0; padding: 4px 8px; font-size: 12px; text-overflow: ellipsis; }
+#sudcol .sc-words { display: flex; flex-wrap: wrap; gap: 4px; max-height: 62px; overflow: auto; }
+#sudcol .sc-words button { min-height: 28px; padding: 2px 8px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sudcol .sc-foot { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; align-items: center; }
+#sudcol .sc-btn { padding: 4px 10px; }
+#sudcol .sc-btn.main, #sudcol .sc-btn.wide, #sudcol .sc-btn.on { flex: 1 1 auto; }
+#sudcol .sc-btn.on { border-color: var(--c-br); color: var(--c-br); }
+#sudcol .sc-btn.del { color: var(--c-bad); }
+#sudcol .sc-foot input { width: 62px; background: var(--c-bg); padding: 4px 6px; text-align: center; }
+#sudcol .sc-bar { position: relative; flex: 1; height: 36px; border-radius: 8px; background: var(--c-2); overflow: hidden; text-align: center; line-height: 36px; }
+#sudcol .sc-bar i { position: absolute; inset: 0 auto 0 0; background: var(--c-br); opacity: .35; }
+#sudcol .sc-bar span { position: relative; }
+#sudcol .sc-note { position: fixed; left: 50%; bottom: 84px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; z-index: 1000; max-width: 90vw; padding: 10px 16px; border-radius: 10px; background: var(--c-fg); color: var(--s-bg, #fff); transition: opacity .15s, transform .15s; }
+#sudcol .sc-note.on { opacity: 1; transform: translate(-50%, 0); }
+#sudcol .sc-top .sc-sort { width: auto; font-size: 14px; }
+#sudcol .sc-chip.add { border-style: dashed; background: none; }
+#sudcol .sc-ic { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 6px; }
+#sudcol .sc-ic button { width: 36px; padding: 0; display: grid; place-items: center; background: rgb(40 40 40 / .8); color: #ebdbb2; border-color: transparent; }
+#sudcol .sc-ic svg { display: block; }
+#sudcol .sc-note.act { pointer-events: auto; }
+#sudcol .sc-note button { margin-left: 12px; background: none; color: inherit; border-color: currentColor; }
+#sudcol .sc-dlg { width: min(400px, calc(100vw - 32px)); max-height: 85dvh; position: fixed; inset: 0; height: fit-content; margin: auto !important; /* .prose :last-child обнуляет нижний отступ, и окно съезжает вниз */ padding: 16px; border: 1px solid var(--c-line); border-radius: 14px; background: var(--c-bg); color: var(--c-fg); overflow: auto; }
+#sudcol .sc-dlg:focus { outline: none; }
+#sudcol .sc-dlg::backdrop { background: rgb(0 0 0 / .55); }
+#sudcol .sc-dlg h3 { margin: 0 0 12px; font-size: 16px; color: var(--c-fg); overflow-wrap: anywhere; }
+#sudcol .sc-dlg input[type=text] { flex: 1; width: 100%; min-width: 0; background: var(--s-bg, var(--c-2)); }
+#sudcol .sc-list { max-height: 45dvh; overflow: auto; margin-bottom: 10px; }
+#sudcol .sc-list label { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; color: var(--c-fg); }
+#sudcol .sc-list input { width: 20px; height: 20px; min-height: 0; padding: 0; border-radius: 5px; appearance: none; background: var(--c-2) center / 100% no-repeat; }
+#sudcol .sc-list input:checked { background-color: var(--c-br); border-color: var(--c-br); background-image: var(--checkbox-check); }
+#sudcol .sc-row { display: flex; gap: 8px; align-items: center; }
+#sudcol .sc-row.end { justify-content: flex-end; margin-top: 14px; }
+#sudcol .sc-row.end .main { flex: none; }
+/* Gradio красит всё внутри gr.HTML цветом текста страницы (.prose *): возвращаем цвет кнопки */
+#sudcol button svg, #sudcol button svg * { color: inherit; }
+#sudcol .sc-pic .sc-open { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; background: none; border: 0; border-radius: 0; }
+#sudcol .sc-pic .sc-open:focus-visible { outline-offset: -3px; }
+#sudcol .sc-kind, #sudcol .sc-paid { pointer-events: none; }
+#sudcol .sc-dlg.wide { width: var(--w, calc(100vw - 32px)); height: var(--h, calc(100dvh - 24px)); max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: hidden; padding: 14px 6px 14px 16px; }
+#sudcol .sc-dlg.wide[open] { display: flex; flex-direction: column; }
+#sudcol .sc-dlg.wide > h3 { flex: none; }
+#sudcol .sc-cols { flex: 1; min-height: 0; overflow: auto; padding-right: 10px; }
+#sudcol .two .sc-cols { display: grid; grid-template-columns: minmax(300px, 2fr) 3fr; gap: 0 20px; overflow: hidden; grid-template-rows: minmax(0, 1fr); }
+#sudcol .two .sc-l, #sudcol .two .sc-r, #sudcol .two .sc-vside { overflow: auto; min-width: 0; padding-right: 10px; }
+#sudcol .two .sc-r > h4:first-child { margin-top: 0; }
+#sudcol .view.two .sc-cols { grid-template-columns: minmax(0, 1fr) clamp(280px, 28%, 420px); }
+#sudcol .view.two .sc-view img, #sudcol .view.two .sc-view video { width: 100%; height: 100%; max-height: none; position: absolute; inset: 0; object-fit: contain; }
+#sudcol .sc-rs { position: absolute; z-index: 4; touch-action: none; }
+#sudcol .sc-rs.l, #sudcol .sc-rs.r { top: 0; bottom: 0; width: 7px; cursor: ew-resize; } #sudcol .sc-rs.l { left: 0; } #sudcol .sc-rs.r { right: 0; }
+#sudcol .sc-rs.t, #sudcol .sc-rs.b { left: 0; right: 0; height: 7px; cursor: ns-resize; } #sudcol .sc-rs.t { top: 0; } #sudcol .sc-rs.b { bottom: 0; }
+#sudcol .sc-rs.bl, #sudcol .sc-rs.br { bottom: 0; width: 20px; height: 20px; z-index: 5; } #sudcol .sc-rs.bl { left: 0; cursor: nesw-resize; } #sudcol .sc-rs.br { right: 0; cursor: nwse-resize; }
+#sudcol .sc-rs.br::after { content: ''; position: absolute; right: 5px; bottom: 5px; width: 9px; height: 9px; border: solid var(--c-mut); border-width: 0 2px 2px 0; border-radius: 0 0 4px 0; }
+#sudcol .sc-rs:hover { background: var(--s-soft, transparent); }
+#sudcol .sc-dlg.wide > h3 { padding-right: 48px; font-size: 18px; }
+#sudcol .sc-x { position: absolute; right: 12px; top: 10px; width: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; z-index: 3; }
+#sudcol .sc-dlg h4 { margin: 14px 0 6px; font-size: 15px; font-weight: 600; color: var(--c-fg); }
+#sudcol .sc-ihead { display: flex; flex-direction: column; gap: 8px; }
+#sudcol .sc-dlg .sc-foot { padding: 10px 0; max-width: 420px; }
+#sudcol .sc-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--c-mut); }
+#sudcol .sc-facts * { color: inherit; }
+#sudcol .sc-facts b { font-weight: 400; opacity: .8; }
+#sudcol .sc-dlg a { color: var(--s-link, var(--link-text-color)); text-decoration: underline; }
+#sudcol .sc-text { line-height: 1.5; max-width: 75ch; overflow-wrap: anywhere; color: var(--c-fg); }
+#sudcol .sc-text * { color: inherit; }
+#sudcol .sc-text a { color: var(--s-link, var(--link-text-color)); }
+#sudcol .sc-text p { margin: 0 0 8px; }
+#sudcol .sc-text ul, #sudcol .sc-text ol { margin: 0 0 8px; padding-left: 20px; }
+#sudcol .sc-text ul { list-style: disc; } #sudcol .sc-text ol { list-style: decimal; }
+#sudcol .sc-text code, #sudcol .sc-text pre { background: var(--c-2); border-radius: 5px; padding: 1px 5px; font-size: 13px; white-space: pre-wrap; border: 0; }
+#sudcol .sc-text.cut { max-height: 150px; overflow: hidden; mask-image: linear-gradient(#000 60%, transparent); margin-bottom: 6px; }
+#sudcol .sc-gbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
+#sudcol .sc-gbar select { width: auto; font-size: 14px; }
+#sudcol .sc-check { display: flex; align-items: center; gap: 8px; min-height: 36px; color: var(--c-fg); cursor: pointer; }
+#sudcol .sc-check input { width: 20px; height: 20px; min-height: 0; padding: 0; border-radius: 5px; appearance: none; background: var(--c-2) center / 100% no-repeat; }
+#sudcol .sc-check input:checked { background-color: var(--c-br); border-color: var(--c-br); background-image: var(--checkbox-check); }
+#sudcol .sc-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+#sudcol .sc-g { position: relative; aspect-ratio: 3 / 4; padding: 0; overflow: hidden; }
+#sudcol .sc-g img { width: 100%; height: 100%; object-fit: cover; margin: 0; }
+#sudcol .sc-g span:not(:empty) { position: absolute; left: 6px; bottom: 6px; padding: 1px 7px; border-radius: 99px; font-size: 12px; background: rgb(40 40 40 / .8); color: #ebdbb2; }
+#sudcol.sc-blur .sc-g.adult img, #sudcol.sc-blur .sc-view.adult img, #sudcol.sc-blur .sc-view.adult video { filter: blur(28px); }
+#sudcol .sc-more { display: flex; gap: 8px; align-items: center; justify-content: center; padding: 14px 0 4px; }
+#sudcol .sc-view { position: relative; display: grid; place-items: center; background: var(--c-2); border-radius: 10px; overflow: hidden; min-height: 200px; }
+#sudcol .sc-view img, #sudcol .sc-view video { max-width: 100%; max-height: 72dvh; margin: 0; display: block; }
+#sudcol .sc-nav { position: absolute; top: 50%; width: 44px; min-height: 44px; margin-top: -22px; padding: 0; display: grid; place-items: center; background: rgb(40 40 40 / .8); color: #ebdbb2; border-color: transparent; }
+#sudcol .sc-nav.l { left: 8px; } #sudcol .sc-nav.r { right: 8px; }
+#sudcol .sc-nav:disabled { opacity: 0; }
+#sudcol .sc-vside { padding-top: 10px; }
+#sudcol .sc-prompt { max-height: 220px; overflow: auto; padding: 10px; margin-bottom: 8px; border-radius: 8px; background: var(--c-2); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+#sudcol .sc-vside .main { flex: none; }
+#sudcol .sc-x2 { right: 60px; }
+#sudcol .sc-dlg.view > h3 { padding-right: 96px; }
+#sudcol .sc-row.wrap { flex-wrap: wrap; }
+#sudcol .sc-chip svg { display: inline-block; width: 16px; height: 16px; margin: -3px 6px 0 0; vertical-align: middle; }
+#sudcol .sc-res { list-style: none; margin: 0; padding: 0; }
+#sudcol .sc-res li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; padding: 8px 0; border-top: 1px solid var(--c-line); }
+#sudcol .sc-res li:first-child { border-top: 0; }
+#sudcol .sc-rn { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+#sudcol .sc-rn b { color: var(--c-br); white-space: nowrap; }
+#sudcol .sc-rn small { display: block; }
+#sudcol .sc-ra { display: flex; gap: 6px; align-items: center; }
+#sudcol .sc-ra .sc-btn { flex: none; }
+#sudcol [hidden] { display: none !important; }
+@media (max-width: 640px) {
+    #sudcol .sc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    #sudcol button { min-height: 40px; }
+    #sudcol input, #sudcol select { font-size: 16px; min-height: 40px; }
+    #sudcol .sc-ic button { width: 40px; }
+    #sudcol .sc-dlg.wide { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; padding: 12px 2px 0 12px; }
+    #sudcol .sc-rs { display: none; }
+    #sudcol .sc-x { position: fixed; right: 8px; top: 8px; }
+    #sudcol .sc-x2 { right: 56px; }
+    #sudcol .sc-gal { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #sudcol .sc-check input { min-height: 0; }
+    #sudcol .sc-view img, #sudcol .sc-view video { max-height: 62dvh; }
+    #sudcol .sc-list input { min-height: 0; }
+    #sudcol .sc-words button { min-height: 32px; }
+    #sudcol .sc-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+    #sudcol .sc-chip { flex: none; }
+    #sudcol .sc-body, #sudcol .sc-foot { padding-left: 8px; padding-right: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { #sudcol .sc-note { transition: none; } }

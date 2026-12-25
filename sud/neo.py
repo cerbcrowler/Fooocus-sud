@@ -169,6 +169,16 @@ def install_theme():
         print(f"⚠️ тема не подключилась: {e}", flush=True)
 
 
+def install_collections():
+    """«Мои коллекции»: личные коллекции civitai прямо в Neo. Источник — тренажёр (sandbox-setup/neo-demo), сюда копия."""
+    try:
+        shutil.copytree(os.path.join(os.path.dirname(os.path.abspath(__file__)), "neo_collections"),
+                        f"{NEO}/extensions/sudden-collections", dirs_exist_ok=True)
+        print("📁 вкладка «Мои коллекции» подключена", flush=True)
+    except OSError as e:
+        print(f"⚠️ «Мои коллекции» не подключились: {e}", flush=True)
+
+
 def install_civitai():
     """Браузер civitai. Не поставился — рисуем без него, запуск не срываем."""
     try:
@@ -237,8 +247,16 @@ def _get(path, timeout=5):
         return json.load(r)
 
 
+def _downloading():
+    """Качается модель из «Моих коллекций»? Тогда под не бездельничает, гасить его рано."""
+    try:
+        return any(j["state"] in ("run", "wait") for j in _get("/sudcol/state", 10)["jobs"])
+    except Exception:
+        return False
+
+
 def _watch():
-    """ready — когда ответил API; рисует (job_count > 0) → отметка активности."""
+    """ready — когда ответил API; рисует (job_count > 0) или качает модель → отметка активности."""
     misses = 0
     while True:
         try:
@@ -247,7 +265,7 @@ def _watch():
             if state["stage"] != "ready":
                 active["at"] = time.time()
                 stage("ready", "Forge Neo запущен")
-            if st.get("job_count") or st.get("job"):
+            if st.get("job_count") or st.get("job") or _downloading():
                 active["at"] = time.time()
         except Exception:
             misses += 1
@@ -302,6 +320,7 @@ def main(vps_host="128.140.12.50"):
         done.set()
         write_config(*files)
         install_theme()
+        install_collections()
         install_civitai()
         stage("launch", "первый запуск Forge Neo (доставляет библиотеки)")
         threading.Thread(target=_watch, daemon=True).start()
