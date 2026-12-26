@@ -4,11 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>sud · Krea 2</title>
+<meta name="theme-color" content="#282828">
+<link rel="manifest" href="app.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="web/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="web/icon-mask.png">
 <link rel="stylesheet" href="web/app.css">
 <link rel="stylesheet" href="web/collections.css">
 <script>
   // тема до отрисовки, чтобы не мигало; настройка общая с обычным Neo
   try { document.documentElement.dataset.theme = localStorage.getItem('sudden-neo-theme') === 'light' ? 'light' : 'dark'; } catch (e) {}
+  if (document.documentElement.dataset.theme === 'light') document.querySelector('meta[name=theme-color]').content = '#fbf1c7';
 </script>
 </head>
 <body>

@@ -25,6 +25,7 @@ from modules import script_callbacks, sd_samplers, sd_schedulers, shared
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 OUT = os.path.join(tempfile.gettempdir(), "sud-studio")
 DEMO = os.environ.get("SUD_DEMO") == "1"
+ICONS = [f"{a}-{b}.png" for a in ("icon", "demo") for b in ("192", "512", "mask")]     # значки приложения
 KEEP = 300                                    # столько последних картинок держим для страницы
 SAME = "Use same choices"
 SEED_MAX = 2**32 - 1
@@ -446,12 +447,24 @@ def on_app(_, app: FastAPI):
     def _index():
         return FileResponse(os.path.join(WEB, "index.html"), headers={"Cache-Control": "no-cache"})
 
+    @app.get("/sud/app.webmanifest")
+    def _manifest():                          # у тренажёра своё имя и цвет значка, чтобы не путать с подом
+        pic = "demo" if DEMO else "icon"
+        return JSONResponse({
+            "id": "/sud/", "start_url": "/sud/", "scope": "/", "lang": "ru",
+            "name": "sud тренажёр" if DEMO else "sud", "short_name": "sud тест" if DEMO else "sud",
+            "description": "Рисование Krea 2", "display": "standalone", "display_override": ["window-controls-overlay", "standalone"],
+            "background_color": "#1d2021", "theme_color": "#282828",
+            "icons": [{"src": f"web/{pic}-{n}.png", "sizes": f"{s}x{s}", "type": "image/png", "purpose": p}
+                      for n, s, p in (("192", 192, "any"), ("512", 512, "any"), ("mask", 512, "maskable"))],
+        }, headers={"Cache-Control": "no-cache"}, media_type="application/manifest+json")
+
     @app.get("/sud/web/{name}")
     def _web(name: str):
         col = {"collections.js": "javascript/sud_collections.js", "collections.css": "style.css"}.get(name)      # вкладка «Мои коллекции»: код один на оба места
         if col and getattr(shared, "sudcol", None):
             return FileResponse(os.path.join(shared.sudcol.home, col), headers={"Cache-Control": "no-cache"})
-        if name not in ("app.js", "app.css"):
+        if name not in ("app.js", "app.css", *ICONS):
             return JSONResponse({"error": "нет такого файла"}, 404)
         return FileResponse(os.path.join(WEB, name), headers={"Cache-Control": "no-cache"})
 

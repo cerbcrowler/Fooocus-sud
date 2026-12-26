@@ -250,3 +250,12 @@ input[type=search], input[type=text] { flex: 1; min-width: 160px; background: va
   .wideonly, .cols span { display: none; }
   .colwin #sudcol .sc-dlg:not(.wide) { width: min(400px, calc(100vw - 32px)) !important; height: fit-content !important; max-height: 85dvh !important; border: 1px solid var(--line2); border-radius: 14px; }
 }
+
+/* приложение: шапка переезжает в заголовок окна, если он убран стрелочкой */
+.inst { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+@media (display-mode: window-controls-overlay) {
+  .top { -webkit-app-region: drag; app-region: drag; min-height: env(titlebar-area-height, 33px); padding: 2px calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 8px) 2px calc(env(titlebar-area-x, 0px) + 12px); }
+  .top .btn, .top .ic { min-height: 28px; height: 28px; padding-top: 0; padding-bottom: 0; }
+  .top a, .top button, .sys .res, dialog { -webkit-app-region: no-drag; app-region: no-drag; }
+  dialog { max-height: calc(100dvh - 2 * env(titlebar-area-height, 33px) - 8px) !important; margin: auto; }
+}

@@ -594,6 +594,17 @@
             o.connect(g); g.connect(main); o.start(t); o.stop(t + 1.5);
         }));
     }
+    // ───── приложение (PWA) ─────
+    let ask = null;                                                                // приглашение Chrome: приходит, только если ещё не установлено
+    const isApp = () => ['window-controls-overlay', 'standalone', 'minimal-ui'].some((m) => matchMedia(`(display-mode: ${m})`).matches);
+    addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ask = e; const b = $('inst'); if (b) b.replaceChildren(...install()); });
+    addEventListener('appinstalled', () => { ask = null; const b = $('inst'); if (b) b.replaceChildren(el('div', { className: 'hint', textContent: 'Установлено. Ищи значок sud среди приложений.' })); });
+    function install() {
+        const hint = (t) => el('div', { className: 'hint', textContent: t });
+        if (isApp()) return [hint(matchMedia('(pointer: fine)').matches && !matchMedia('(display-mode: window-controls-overlay)').matches ? 'Открыто приложением. Стрелочка ⌃ в заголовке окна убирает и сам заголовок.' : 'Открыто приложением.')];
+        if (!ask) return [hint('В меню браузера ⋮ выбери «Установить» или «Добавить на главный экран». Если уже установлено, открой по значку.')];
+        return [el('button', { className: 'btn', type: 'button', textContent: 'Установить', on: { click: async () => { const e = ask; ask = null; e.prompt(); await e.userChoice; const b = $('inst'); if (b) b.replaceChildren(...install()); } } }), hint('Своё окно и значок, без адресной строки и вкладок.')];
+    }
     function settings() {
         const check = (t, on, fn) => el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: on, on: { change: (e) => fn(e.target.checked) } }), t);
         const vol = el('input', { type: 'range', min: 5, max: 100, step: 5, id: 'vol', on: { input: () => { P.volume = Number(vol.value); out.textContent = P.volume + '%'; keepP(); }, change: () => chime() } });
@@ -604,6 +615,7 @@
         dialog('Настройки', 'about', el('div', { className: 'dbody' },
             el('h3', { textContent: 'Звук' }), check('Звук, когда вся очередь нарисована', P.sound, (v) => { P.sound = v; more.hidden = !v; keepP(); if (v) chime(); }), more,
             el('h3', { textContent: 'Вид' }), check('Размыть 18+ в папках и примерах', blurred(), blur),
+            el('h3', { textContent: 'Приложение' }), el('div', { id: 'inst', className: 'inst' }, ...install()),
             el('div', { className: 'hint', textContent: 'Настройки помнит этот браузер.' })));
     }
     // в свёрнутой вкладке Chrome тормозит обычные таймеры до раза в минуту, и звук бы опаздывал; у воркера таймеры живые
@@ -667,6 +679,7 @@
     function theme(t) {
         if (t) { document.documentElement.dataset.theme = t; try { localStorage.setItem('sudden-neo-theme', t); } catch { /* приватный режим */ } }
         const dark = document.documentElement.dataset.theme !== 'light', n = dark ? 'Светлая тема' : 'Тёмная тема';
+        document.querySelector('meta[name=theme-color]').content = dark ? '#282828' : '#fbf1c7';      // полоска окна у приложения
         $('theme').innerHTML = svg(dark ? 'sun' : 'moon'); $('theme').title = $('theme').ariaLabel = n;
     }
 
