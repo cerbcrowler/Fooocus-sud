@@ -254,6 +254,12 @@ def paid(v: dict) -> str:
     return "" if v.get("availability") in (None, "Public") else "ранний доступ"
 
 
+def exact(f: dict) -> str:
+    """Адрес с номером файла. В списке моделей civitai даёт его по меткам (fp=int8), и у похожих файлов приезжает не тот."""
+    url = (f.get("downloadUrl") or "").split("?")[0]
+    return f"{url}?fileId={int(f['id'])}" if url else ""
+
+
 def slim(m: dict) -> dict:
     kind = KINDS.get(m.get("type"))
     out = []
@@ -268,7 +274,7 @@ def slim(m: dict) -> dict:
             if not ok or not name.lower().endswith(EXT.get(kind, ())) or (kind == "ckpt" and re.search(r"(?<![a-z])lora(?![a-z])", name.lower()) and not big):
                 continue
             files.append({"id": f["id"], "name": name, "mb": round((f.get("sizeKB") or 0) / 1024, 1), "primary": bool(f.get("primary")),
-                          "url": f.get("downloadUrl"), "sha": ((f.get("hashes") or {}).get("SHA256") or "").lower()})
+                          "url": exact(f), "sha": ((f.get("hashes") or {}).get("SHA256") or "").lower()})
         files.sort(key=lambda f: rank(kind, f))
         words = [w.strip(" ,\n") for w in v.get("trainedWords") or [] if w and w.strip(" ,\n")]
         one = {"id": v["id"], "name": v.get("name") or "", "base": v.get("baseModel") or "", "words": words[:12], "files": files,
