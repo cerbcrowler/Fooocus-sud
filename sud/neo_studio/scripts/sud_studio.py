@@ -120,6 +120,58 @@ def models_of():
     return sorted({x.name for x in sd_models.checkpoints_list.values()}, key=str.lower)
 
 
+def on_disk():
+    """Чекпоинты на диске: имя в списке Neo → путь. В тренажёре у ненастоящих моделей пути нет."""
+    if DEMO:
+        d = sys.modules["modules.sd_models"].model_path
+        return {n: (os.path.join(d, n) if n.startswith("civitai/") else "") for n in models_of()}
+    from modules import sd_models
+    return {x.name: x.filename for x in sd_models.checkpoints_list.values()}
+
+
+def stock():
+    from modules import paths
+    out = []
+    for name, path in on_disk().items():
+        try:
+            size = os.path.getsize(path) if path else 13.4e9
+        except OSError:
+            continue
+        out.append({"name": name, "mb": size / 1048576, "own": "civitai" not in name.replace("\\", "/").split("/")})
+    d = shutil.disk_usage(paths.models_path if os.path.isdir(paths.models_path) else "/")
+    return {"items": sorted(out, key=lambda x: (not x["own"], x["name"].lower())), "free_gb": round(d.free / 1024 ** 3, 1)}
+
+
+def drop_model(name):
+    """Удалить чекпоинт с диска. Только из списка Neo и только если он сейчас не нужен."""
+    path = on_disk().get(name)
+    if path is None:
+        raise Bad("такого файла уже нет")
+    with lock:
+        if any(not t["done"] and t["job"][1]["model"] == name for t in tasks.values()):
+            raise Bad("этой моделью рисует очередь: дождись конца")
+    if not path:
+        DEMO_MODELS.remove(name)
+        return stock()
+    from modules import sd_models
+    data = sd_models.model_data
+    held = getattr((getattr(data, "forge_loading_parameters", None) or {}).get("checkpoint_info"), "filename", "") if getattr(data, "forge_hash", "") else ""
+    if held and os.path.realpath(held) == os.path.realpath(path):       # файл открыт: место всё равно не освободится
+        raise Bad("эта модель ещё в памяти: нарисуй картинку на другой, потом удаляй")
+    stem = os.path.splitext(path)[0]
+    try:
+        os.remove(path)
+    except OSError as e:
+        raise Bad(f"не удалился: {e.strerror}") from None
+    for extra in (stem + ".preview.jpg", stem + ".json"):               # картинка и подпись от «Моих коллекций»
+        with contextlib.suppress(OSError):
+            os.remove(extra)
+    if not DEMO:
+        from modules_forge import main_entry
+        main_entry.refresh_models()
+    return stock()
+
+
 def round_of():
     """До какого числа Neo округляет размер после Hires Fix."""
     from modules import ui
@@ -495,6 +547,14 @@ def on_app(_, app: FastAPI):
     @app.get("/sud/api/sys")
     def _sys():
         return guard(usage)
+
+    @app.get("/sud/api/disk")
+    def _disk():
+        return guard(stock)
+
+    @app.post("/sud/api/disk/delete")
+    def _drop(name: str = Body(..., embed=True), x_sud: str = Header("")):
+        return guard(lambda: drop_model(name), x_sud)
 
     @app.post("/sud/api/refresh")
     def _refresh(x_sud: str = Header("")):

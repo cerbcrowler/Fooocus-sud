@@ -111,6 +111,7 @@
         sampling: () => `${U.sampler} · ${U.scheduler} · ${U.steps} · CFG ${U.cfg}`,
         size: () => `${U.width}×${U.height}`,
         seed: () => `×${U.count} · ${U.seed === -1 ? 'случайный' : U.seed}`,
+        disk: () => (stock ? `${stock.items.length} · ${size(stock.items.reduce((a, x) => a + x.mb, 0))} · свободно ${stock.free_gb} ГБ` : ''),
         hires: () => (U.hr.on ? 'итог ' + total() : 'выключен'),
     };
     const DRAW = {
@@ -402,18 +403,52 @@
         files(); draw(); story(m.id, v.id, text, shots);
     }
 
+    // что лежит на диске: видно, чем занято место, и можно удалить любой чекпоинт, в том числе оригинал
+    let stock = null;
+    function shelfBox() {
+        const box = el('div', { className: 'stock' }); let sure = '', timer = 0, bad = '';
+        const row = (x) => {
+            const on = x.name === U.model, note = [size(x.mb), x.own && 'ставится при старте пода'].filter(Boolean).join(' · ');
+            const kill = async () => {
+                clearTimeout(timer); bad = '';
+                if (sure !== x.name) { sure = x.name; timer = setTimeout(() => { sure = ''; draw(); }, 4000); draw(); return; }
+                sure = '';
+                try {
+                    stock = await call('disk/delete', { name: x.name });
+                    if (prior && short(prior.stem) === short(x.name)) { prior = null; mem.set('ckpt', null); }
+                    S = await call('state'); settle(); put('model');
+                } catch (e) { bad = e.message; }
+                draw(); pull();
+            };
+            return el('div', { className: 'sr' }, el('div', { className: 'sn', title: x.name }, el('span', { textContent: short(x.name) }), el('span', { className: 'lp', textContent: note })),
+                on ? el('span', { className: 'now1', textContent: 'выбрана' }) : [
+                    el('button', { type: 'button', className: 'btn', textContent: 'Выбрать', on: { click: () => { U.model = x.name; fresh = null; save(); put('model'); ckptNews(); if (inPicker) inPicker.marks(); draw(); } } }),
+                    el('button', { type: 'button', className: 'btn' + (sure === x.name ? ' sure' : ''), textContent: sure === x.name ? 'Точно?' : 'Удалить', ariaLabel: 'Удалить с диска: ' + short(x.name), on: { click: kill } })]);
+        };
+        function draw() {
+            if (!stock) return;
+            cards.disk = card('disk', 'На диске', [], el('div', { className: 'srs' }, stock.items.map(row)), bad && el('div', { className: 'error', role: 'alert', textContent: bad }));
+            box.replaceChildren(cards.disk);
+        }
+        const read = async () => { try { stock = await call('disk'); draw(); } catch { /* окно работает и без этого списка */ } };
+        draw(); read();
+        return { box, draw, read };
+    }
+
     function picker(kind = 'lora') {
         const big = kind === 'ckpt', DIR = big ? 'cdir' : 'dir', NO = big ? 'cnodirs' : 'nodirs';
         let cur = mem.get(DIR, 0), find = '', edit = false, hidden = new Set(mem.get(NO, [])), live = true;
         const chips = el('div', { className: 'pills dirs' }), grid = el('div', { className: 'lgrid' }), msg = el('div', { className: 'hint', role: 'status' });
+        const held = big && shelfBox();
         const inp = el('input', { type: 'search', placeholder: 'Поиск по названию и словам', ariaLabel: big ? 'Поиск чекпоинта' : 'Поиск лоры', on: { input: () => { find = inp.value.trim().toLowerCase(); fill(); } } });
         const re = icon('reload', 'Перечитать папки с civitai', () => load(true)), eye = icon('eye', 'Показать или спрятать папки', () => { edit = !edit; eye.classList.toggle('on', edit); tabs(); });
         const bl = el('button', { type: 'button', className: 'pill', textContent: 'Размыть 18+', on: { click: () => { blur(!blurred()); bl.classList.toggle('on', blurred()); } } });
         bl.classList.toggle('on', blurred());
-        const d = dialog(big ? 'Мои чекпоинты' : 'Мои лоры', 'pick', el('div', { className: 'bar2' }, inp, re, eye, bl), chips, msg, grid);
+        const d = dialog(big ? 'Мои чекпоинты' : 'Мои лоры', 'pick', el('div', { className: 'bar2' }, inp, re, eye, bl), held && held.box, chips, msg, grid);
         const marks = new Map();
-        inPicker = { marks: () => marks.forEach((f) => f()), say: (t) => { msg.textContent = t; } };
-        d.addEventListener('close', () => { live = false; inPicker = null; });
+        let count = disk.local.length;
+        inPicker = { marks: () => { marks.forEach((f) => f()); if (held) { held.draw(); if (count !== disk.local.length) { count = disk.local.length; held.read(); } } }, say: (t) => { msg.textContent = t; } };
+        d.addEventListener('close', () => { live = false; inPicker = null; delete cards.disk; });
         const good = (m) => m.kind === kind && m.versions.some((v) => krea(v) && v.files.length);
         const list = (id) => (shelf.items.get(id) || []).filter(good);
         const dirs = () => shelf.cols.filter((c) => list(c.id).length);
