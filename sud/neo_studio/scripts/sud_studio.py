@@ -26,6 +26,7 @@ WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 OUT = os.path.join(tempfile.gettempdir(), "sud-studio")
 DEMO = os.environ.get("SUD_DEMO") == "1"
 ICONS = [f"{a}-{b}.png" for a in ("icon", "demo") for b in ("192", "512", "mask")]     # значки приложения
+RUNS = 100                                    # и столько последних запусков
 KEEP = 300                                    # столько последних картинок держим для страницы
 SAME = "Use same choices"
 SEED_MAX = 2**32 - 1
@@ -277,13 +278,20 @@ def store(data, name):
     path = os.path.join(OUT, f"{key}.{ext}")
     with open(path, "wb") as f:
         f.write(data)
+    from PIL import Image
+    with Image.open(io.BytesIO(data)) as im:  # миниатюра для плитки: полные картинки весят по мегабайту и больше
+        size = im.size
+        im = im.convert("RGB")
+        im.thumbnail((768, 768))
+        im.save(path + ".t.jpg", "JPEG", quality=84)
     with lock:
         files[key] = path
         old = [files.pop(k) for k in list(files)[:-KEEP]]
     for f in old:
-        with contextlib.suppress(OSError):
-            os.remove(f)
-    return key, ext, name or new_name()
+        for x in (f, f + ".t.jpg"):
+            with contextlib.suppress(OSError):
+                os.remove(x)
+    return key, ext, name or new_name(), size
 
 
 def explain(e):
@@ -329,8 +337,8 @@ def run(t):
         t["warn"] = "; ".join(f"лора «{x['name']}» не подключилась: {str(failed[stem])[:120]}" for stem, x in tags if stem in failed)
         if t["stop"] or t["skip"] or not got:   # недорисованное не показываем
             continue
-        key, ext, name = store(got, name)
-        t["images"].append({"key": key, "file": f"{name}.{ext}", "seed": seed, "subseed": sub if vary else None, "seconds": round(time.time() - began, 1),
+        key, ext, name, size = store(got, name)
+        t["images"].append({"key": key, "w": size[0], "h": size[1], "file": f"{name}.{ext}", "seed": seed, "subseed": sub if vary else None, "seconds": round(time.time() - began, 1),
                             "loras": [{"name": x["name"], "weight": x["weight"]} for _, x in tags]})
 
 
@@ -353,13 +361,25 @@ def worker():
 def add(p):
     job = parse(p)
     t = {"id": uuid.uuid4().hex, "job": job, "count": job[3], "n": 0, "title": "В очереди…", "images": [], "done": False, "stop": False, "skip": False,
-         "drawing": False, "error": "", "warn": "", "shown": -1}
+         "drawing": False, "error": "", "warn": "", "shown": -1, "at": time.time(), "prompt": str(p.get("prompt") or "").strip()[:160],
+         "w": job[0].get("width"), "h": job[0].get("height")}
     with lock:
         tasks[t["id"]] = t
-        for k in [k for k, x in tasks.items() if x["done"]][:-30]:
+        for k in [k for k, x in tasks.items() if x["done"]][:-RUNS]:
             del tasks[k]
     line.put(t["id"])
-    return {"id": t["id"], "count": t["count"], "seed": job[2]["seed"]}
+    return {**brief(t), "seed": job[2]["seed"]}
+
+
+def brief(t):
+    """Запуск для плитки: картинки, которые ещё лежат на диске."""
+    return {**{k: t[k] for k in ("id", "count", "n", "done", "at", "prompt", "w", "h")}, "images": [x for x in list(t["images"]) if x["key"] in files]}
+
+
+def runs():
+    with lock:
+        every = list(tasks.values())
+    return {"runs": [b for b in map(brief, every) if b["images"] or not b["done"]]}
 
 
 look = threading.Lock()
@@ -378,7 +398,7 @@ def progress(t, seen):
     step, steps, jobs = st.sampling_step, st.sampling_steps, max(st.job_count, 1)
     if steps > 0 and (step > 0 or st.job_no > 0):
         part = min((st.job_no + min(step / steps, 1)) / jobs, 1)
-        out["percent"] = round(100 * (t["n"] + part) / t["count"])
+        out["percent"], out["part"] = round(100 * (t["n"] + part) / t["count"]), round(100 * part)
         out["title"] = ("Hires Fix, " if jobs > 1 and st.job_no > 0 else "") + f"шаг {min(step, steps)} из {steps}"
         with look:
             if st.current_latent is not None:
@@ -493,6 +513,17 @@ def on_app(_, app: FastAPI):
     def _task(tid: str, seen: int = -1):
         t = tasks.get(tid)
         return JSONResponse(progress(t, seen)) if t else JSONResponse({"error": "Neo перезапускался, задача пропала"}, 404)
+
+    @app.get("/sud/api/runs")
+    def _runs():
+        return guard(runs)
+
+    @app.get("/sud/api/thumb/{key}")
+    def _thumb(key: str):
+        path = files.get(key)
+        if not path or not os.path.isfile(path + ".t.jpg"):
+            return JSONResponse({"error": "картинки уже нет"}, 404)
+        return FileResponse(path + ".t.jpg", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.post("/sud/api/stop")
     def _stop(id: str = Body(...), skip: bool = Body(False), x_sud: str = Header("")):

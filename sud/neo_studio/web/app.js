@@ -15,6 +15,8 @@
         sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
         moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
         down: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+        grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
+        full: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
         left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
         dice: '<rect width="12" height="12" x="2" y="10" rx="2"/><path d="m17.9 14 3.5-3.5a2.2 2.2 0 0 0 0-3l-5-4.9a2.2 2.2 0 0 0-3 0L10 6M6 18h.01M10 14h.01M15 6h.01M18 9h.01"/>',
         again: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
@@ -48,7 +50,8 @@
     const save = () => { mem.set('set', U); summary(); };
     if (!Array.isArray(U.loras)) U.loras = [];
     let S = null;                                                                 // что есть в Neo
-    let halted = false, shots = [], at = 0, last = null, live = [], timer = 0, preview = '';       // картинки последнего запуска; очередь задач
+    let halted = false, live = [], runs = [], timer = 0;                           // очередь запусков (первый рисуется) и готовые, новые сверху
+    let open = null, preview = '', part = 0, doing = '', paneShut = mem.get('paneshut', false), shutRuns = mem.get('shutruns', []);     // что открыто крупно; живое превью
 
     async function call(path, body, base = 'api/') {
         let r;
@@ -158,7 +161,7 @@
                 !known && el('button', { type: 'button', className: 'btn', textContent: `Добавить ${U.width}×${U.height} в список`, on: { click: () => { sizes = [...sizes, [U.width, U.height]]; mem.set('sizes', sizes); put('size'); } } }));
         },
         seed() {
-            const X = U.extra, shown = () => shots[at] || last;
+            const X = U.extra, shown = () => opened() || pics()[0];
             const row = (o, key, label, get) => el('div', { className: 'line' }, whole(o, key, label, -1, 4294967295), icon('dice', 'Случайный каждый раз (−1)', () => { o[key] = -1; save(); put('seed'); }),
                 icon('again', 'Взять у картинки на экране', () => { const s = shown(); if (!s) { oops('Сначала нарисуй картинку: сид возьму у неё'); return; } o[key] = get(s); save(); put('seed'); }));
             return card('seed', 'Количество и сид', [], slide(U, 'count', 'Картинок', 1, 16, 1), row(U, 'seed', 'Сид, −1 = случайный', (s) => s.seed),
@@ -509,18 +512,80 @@
     }
 
     // ───── картинка ─────
+    // Как в Fooocus: пока рисуется, слева живое превью, рядом плитка всей очереди; закончили, и на весь экран сетка. Прошлые запуски лежат ниже группами.
+    const flow = () => [...live, ...runs], pics = () => flow().flatMap((r) => r.images), opened = () => pics().find((x) => x.key === open);
+    const tiles = new Map();                                                       // готовые плитки не пересоздаём, чтобы картинки не мигали
+    let sig = '', box0 = null, now = null;                                        // box0: группа, которую вписываем в окно; now: плитка, что рисуется
+    function tile(x) {
+        let n = tiles.get(x.key);
+        if (!n) {
+            const im = el('img', { src: 'api/thumb/' + x.key, alt: 'Картинка, сид ' + x.seed, draggable: false, on: { error: () => { if (!im.dataset.full) { im.dataset.full = 1; im.src = 'api/image/' + x.key; } } } });
+            n = el('div', { className: 'tile' }, el('button', { type: 'button', className: 'tpic', title: `Открыть крупно · сид ${x.seed} · ${x.seconds} с`, on: { click: () => look(x.key) } }, im),
+                el('a', { className: 'ic over save', href: 'api/image/' + x.key, download: x.file, title: 'Сохранить эту картинку', ariaLabel: 'Сохранить эту картинку', innerHTML: svg('down') }));
+            n.style.aspectRatio = `${x.w || 1} / ${x.h || 1}`;
+            tiles.set(x.key, n);
+        }
+        n.classList.toggle('on', x.key === open);
+        return n;
+    }
+    function group(r, i) {
+        const run = live.includes(r), shut = shutRuns.includes(r.id), left = run ? r.count - r.n - 1 : 0;
+        const blank = (cls, text, hint) => { const n = el('div', { className: 'tile blank ' + cls, textContent: text, title: hint }); n.style.aspectRatio = `${r.w || 1} / ${r.h || 1}`; return n; };
+        const time = new Date(r.at * 1000).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
+        const state = !run ? pictures(r.images.length) : i ? 'ждёт: ' + pictures(r.count) : `готово ${r.images.length} из ${r.count}`;
+        const box = el('div', { className: 'tiles' }, r.images.map(tile));
+        if (run && !i) { now = blank('now', '…', 'Рисуется сейчас'); box.append(now); }
+        for (let k = 0; k < (i ? r.count : left) && run; k++) box.append(blank('', String((i ? 0 : r.n + 1) + k + 1), 'Ждёт очереди'));
+        const g = el('section', { className: 'run' + (shut ? ' shut' : '') },
+            el('button', { type: 'button', className: 'rh', ariaExpanded: !shut, title: 'Свернуть или развернуть' + (r.prompt ? '\n' + r.prompt : ''), on: { click: () => { shutRuns = shut ? shutRuns.filter((x) => x !== r.id) : [...shutRuns, r.id].slice(-100); mem.set('shutruns', shutRuns); show(); } } },
+                el('b', { textContent: time }), el('span', { className: 'rs', textContent: state }), el('span', { className: 'rp', textContent: r.prompt || '' }), el('span', { className: 'chev', innerHTML: svg('chev') })),
+            box);
+        if (!i) box0 = { box, n: box.childElementCount, a: r.images[0] ? r.images[0].w / r.images[0].h : (r.w || 1) / (r.h || 1) };
+        return g;
+    }
+    const pictures = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? ' картинка' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? ' картинки' : ' картинок');
+    function look(key) { open = key; show(); }
+    function layout() {                                                               // подбираем число столбцов, чтобы вся сетка влезла без прокрутки
+        if (!box0) return;
+        const st = box0.box.style;
+        if (!$('view').classList.contains('grid')) { st.gridTemplateColumns = ''; return; }
+        const gap = 8, W = $('pane').clientWidth - 20, H = $('pane').clientHeight - 58 - (flow().length > 1 ? 34 : 0);
+        let best = 0, cols = 1;
+        for (let c = 1; c <= box0.n; c++) { const w = Math.min((W - gap * (c - 1)) / c, (H - gap * (Math.ceil(box0.n / c) - 1)) / Math.ceil(box0.n / c) * box0.a); if (w > best + .5) { best = w; cols = c; } }
+        if (best < 130) { st.gridTemplateColumns = 'repeat(auto-fill, minmax(130px, 1fr))'; return; }
+        st.gridTemplateColumns = `repeat(${cols}, ${Math.floor(best)}px)`;
+    }
     function show() {
-        const s = shots[at], src = s ? 'api/image/' + s.key : preview;
+        const all = pics(), s = opened(), run = live.length > 0;
+        if (open && !s) open = null;
+        const mode = !run && !s && all.length ? 'grid' : !paneShut && (all.length > 1 || run) ? 'two' : 'one';
+        const next = JSON.stringify([mode, open, shutRuns, live.map((r) => [r.id, r.n]), flow().map((r) => [r.id, r.images.length])]);
+        if (next !== sig) {
+            sig = next; now = box0 = null;
+            $('view').className = 'view ' + mode;
+            const top = $('pane').scrollTop;
+            $('pane').replaceChildren(...flow().map(group)); $('pane').scrollTop = top;
+            for (const k of tiles.keys()) if (!all.some((x) => x.key === k)) tiles.delete(k);
+            layout();
+            if (now && run && !$('pane').matches(':hover')) { const p = $('pane').getBoundingClientRect(), t = now.getBoundingClientRect(); if (t.bottom > p.bottom) $('pane').scrollTop += t.bottom - p.bottom + 10; }
+        }
+        const src = s ? 'api/image/' + s.key : run ? preview : '';
         $('img').hidden = !src; $('empty').hidden = !!src;
         if (src && $('img').getAttribute('src') !== src) $('img').src = src;
-        $('dl').hidden = $('info').hidden = !s;
-        $('prev').hidden = $('next').hidden = shots.length < 2;
-        $('prev').disabled = at <= 0; $('next').disabled = at >= shots.length - 1;
-        if (!s) return;
+        $('empty').firstChild.textContent = run ? doing || 'Готовлю…' : 'Здесь появится картинка'; $('empty').lastElementChild.hidden = run;
+        if (now) now.textContent = part ? part + '%' : '…';
+        $('dl').hidden = $('full').hidden = $('info').hidden = $('prev').hidden = $('next').hidden = !s;
+        $('back').hidden = !s || (!run && all.length < 2); $('back').textContent = run ? 'К превью' : 'К сетке';
+        $('tiles').hidden = mode === 'grid' || !(all.length > 1 || run);
+        $('tiles').title = $('tiles').ariaLabel = paneShut ? 'Показать плитку' : 'Спрятать плитку'; $('tiles').classList.toggle('on', !paneShut);
+        if (!s) { if ($('lb').open) $('lb').close(); return; }
+        const i = all.indexOf(s), r = flow().find((x) => x.images.includes(s)), m = r.images.indexOf(s) + 1;
+        $('prev').disabled = i <= 0; $('next').disabled = i >= all.length - 1;
         $('dl').href = src; $('dl').download = s.file;
-        $('info').textContent = [shots.length > 1 && `${at + 1} из ${shots.length}`, 'сид ' + s.seed, s.seconds + ' с'].filter(Boolean).join(' · ');
+        $('info').textContent = [r.images.length > 1 && `${m} из ${r.images.length}`, 'сид ' + s.seed, s.seconds + ' с'].filter(Boolean).join(' · ');
+        if ($('lb').open) zoomShow();
     }
-    const step = (d) => { const n = at + d; if (n >= 0 && n < shots.length) { at = n; show(); } };
+    const step = (d) => { const all = pics(), n = all.indexOf(opened()); if (n >= 0 && all[n + d]) look(all[n + d].key); };
 
     // ───── окно «Мои коллекции»: сама вкладка из sudden-collections, здесь только то, куда ведут её кнопки ─────
     const alien = (x) => !!x.base && !krea(x), inList = (x) => U.loras.find((l) => l.version === x.version);
@@ -629,7 +694,7 @@
     function buttons() {
         const run = live.length > 0;
         $('stop').hidden = !run; $('progress').hidden = !run; $('gen').textContent = run ? 'Ещё в очередь' : 'Создать';
-        $('skip').hidden = !run || !live[0].many;
+        $('skip').hidden = !run || live[0].count < 2;
         $('wait').textContent = live.length > 1 ? 'в очереди ещё ' + (live.length - 1) : '';
     }
     async function generate() {
@@ -638,35 +703,36 @@
         try {
             const r = await call('generate', U);
             if (U.loras.some((l) => l.on && !fileOf(l.version))) setTimeout(pull, 700);
-            halted = false; live.push({ id: r.id, many: r.count > 1, seen: -1, got: 0 });
-            if (live.length === 1) begin();
-            buttons();
+            halted = false; live.push({ ...r, seen: -1 });
+            if (live.length === 1) { open = null; begin(); }
+            buttons(); show();
         } catch (e) { oops('Не запустилось: ' + e.message); }
         $('gen').disabled = false;
     }
-    function begin() { $('bar').style.width = '0'; $('ptext').textContent = ''; later.clear(timer); poll(); }
+    function begin() { preview = ''; part = 0; doing = ''; $('bar').style.width = '0'; $('ptext').textContent = ''; later.clear(timer); poll(); }
     async function poll() {
         const t = live[0];
         if (!t) return;
         try {
             const r = await call(`task/${t.id}?seen=${t.seen}`);
-            link(true); t.many = r.count > 1;
+            link(true);
             if (r.preview_no != null) t.seen = r.preview_no;
-            if (!t.fresh && (r.images.length || r.preview)) { t.fresh = true; if (shots.length) last = shots[at]; shots = []; at = 0; preview = ''; }   // прошлые картинки уходят, когда есть что показать
             if (r.preview) preview = r.preview;
-            if (r.images.length > t.got) { const follow = at >= shots.length - 1; shots = r.images; t.got = shots.length; if (follow) at = shots.length - 1; show(); } else if (r.preview && !shots.length) show();
+            t.images = r.images; t.n = r.n; t.count = r.count; part = r.part || 0; doing = r.title; show();
             $('bar').style.width = r.percent + '%';
             $('ptext').textContent = [r.count > 1 && `${Math.min(r.n + 1, r.count)} из ${r.count}`, r.title].filter(Boolean).join(' · ');
             if (r.done) {
                 if (r.error || r.warn) oops(r.error ? 'Не получилось: ' + r.error : 'Нарисовал, но ' + r.warn);
-                if (!shots.length && last) { shots = [last]; at = 0; }
-                preview = ''; show(); live.shift(); buttons();
+                live.shift(); buttons();
+                if (t.images.length) runs.unshift(t);
+                if (!live.length && !open && t.images.length === 1) open = t.images[0].key;      // одна картинка: сразу крупно, сетка ни к чему
                 if (live.length) begin(); else if (P.sound && !halted) chime(!!r.error);
+                show();
                 if (!live.length) halted = false;
                 return;
             }
         } catch (e) {
-            if (e.code === 404) { oops(e.message); live = []; preview = ''; show(); buttons(); return; }
+            if (e.code === 404) { oops(e.message); live = []; preview = ''; await past(); show(); buttons(); return; }
             link(false);
         }
         timer = later.set(poll, 500);
@@ -701,10 +767,72 @@
         setTimeout(sys, 4000);
     }
 
+    // ───── на весь экран: колёсико или щипок масштабируют к точке, тянуть двигает, ← → листают ─────
+    const Z = { key: '', w: 1, h: 1, k: 1, x: 0, y: 0 };                           // k: точек экрана CSS на точку картинки
+    const zTop = () => $('lb').querySelector('.lbar').offsetHeight, zFit = () => Math.min(innerWidth / Z.w, (innerHeight - zTop()) / Z.h);
+    const zoomed = () => Z.k > zFit() * 1.01;
+    function zPut() {
+        const W = innerWidth, top = zTop(), H = innerHeight - top, w = Z.w * Z.k, h = Z.h * Z.k;
+        Z.x = w <= W ? (W - w) / 2 : Math.min(0, Math.max(W - w, Z.x));
+        Z.y = h <= H ? top + (H - h) / 2 : Math.min(top, Math.max(innerHeight - h, Z.y));      // край картинки не уезжает за край экрана
+        $('lbimg').style.transform = `translate(${Z.x}px, ${Z.y}px) scale(${Z.k})`;
+        $('lbzoom').textContent = Math.round(Z.k * devicePixelRatio * 100) + '%';
+        $('lb').classList.toggle('pixel', Z.k * devicePixelRatio >= 3); $('lb').classList.toggle('zoomed', zoomed());
+    }
+    function zTo(x, y, k) {
+        k = Math.min(Math.max(8 / devicePixelRatio, zFit()), Math.max(Math.min(zFit(), 1 / devicePixelRatio), k));
+        Z.x = x - (x - Z.x) * k / Z.k; Z.y = y - (y - Z.y) * k / Z.k; Z.k = k; zPut();
+    }
+    const zAll = () => { Z.k = zFit(); zPut(); }, zOne = (x = innerWidth / 2, y = innerHeight / 2) => zTo(x, y, 1 / devicePixelRatio);
+    function zoomShow() {
+        const s = opened(), im = $('lbimg');
+        $('lbinfo').textContent = $('info').textContent; $('lbprev').disabled = $('prev').disabled; $('lbnext').disabled = $('next').disabled;
+        if (Z.key === s.key) return;
+        Object.assign(Z, { key: s.key, w: s.w || 1024, h: s.h || 1024 });
+        im.width = Z.w; im.height = Z.h; im.style.backgroundImage = `url(api/thumb/${s.key})`; im.src = 'api/image/' + s.key;      // пока грузится большая, видна миниатюра
+        $('lbdl').href = im.src; $('lbdl').download = s.file;
+        zAll();
+    }
+    function zoom() {
+        const lb = $('lb'), touch = new Map(); let from = null, moved = false;
+        const start = () => { if (!opened()) return; Z.key = ''; lb.showModal(); lb.focus(); zoomShow(); };
+        $('img').onclick = $('full').onclick = start; $('full').innerHTML = svg('full');
+        $('lbx').innerHTML = svg('x'); $('lbdl').innerHTML = svg('down'); $('lbprev').innerHTML = svg('left'); $('lbnext').innerHTML = svg('right');
+        $('lbx').onclick = () => lb.close(); $('lbfit').onclick = zAll; $('lbone').onclick = () => zOne(); $('lbprev').onclick = () => step(-1); $('lbnext').onclick = () => step(1);
+        addEventListener('resize', () => { if (lb.open) { if (lb.classList.contains('zoomed')) zPut(); else zAll(); } });
+        lb.addEventListener('wheel', (e) => { e.preventDefault(); const d = e.deltaY * (e.deltaMode === 1 ? 33 : 1) * (e.ctrlKey ? 5 : 1); zTo(e.clientX, e.clientY, Z.k * Math.exp(-Math.max(-120, Math.min(120, d)) * 0.0017)); }, { passive: false });
+        const mid = () => { const [a, b] = [...touch.values()]; return b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) } : { x: a.x, y: a.y, d: 0 }; };
+        lb.addEventListener('pointerdown', (e) => {
+            if (e.button || e.target.closest('button, a')) return;
+            touch.set(e.pointerId, { x: e.clientX, y: e.clientY }); lb.setPointerCapture(e.pointerId);
+            if (touch.size === 1) { moved = false; from = { x: e.clientX, y: e.clientY, swipe: e.pointerType !== 'mouse' && !zoomed() }; } else { from.swipe = false; moved = true; }
+        });
+        lb.addEventListener('pointermove', (e) => {
+            if (!touch.has(e.pointerId) || touch.size > 2) return;
+            const a = mid(); touch.set(e.pointerId, { x: e.clientX, y: e.clientY }); const b = mid();
+            if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > 5) moved = true;
+            if (!from.swipe) { Z.x += b.x - a.x; Z.y += b.y - a.y; if (a.d > 0 && b.d > 0) zTo(b.x, b.y, Z.k * b.d / a.d); else zPut(); }
+        });
+        const end = (e) => {
+            if (!touch.delete(e.pointerId) || touch.size) return;
+            const d = e.clientX - from.x;
+            if (e.type === 'pointerup' && from.swipe && Math.abs(d) > 60 && Math.abs(d) > Math.abs(e.clientY - from.y)) step(d < 0 ? 1 : -1);
+        };
+        lb.addEventListener('pointerup', end); lb.addEventListener('pointercancel', end);
+        lb.addEventListener('close', () => touch.clear());
+        lb.addEventListener('dblclick', (e) => { if (e.target.closest('button, a')) return; if (zoomed()) zAll(); else if (zFit() * devicePixelRatio < 0.95) zOne(e.clientX, e.clientY); else zTo(e.clientX, e.clientY, Z.k * 2.5); });
+        lb.addEventListener('keydown', (e) => {
+            const f = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), 0: zAll, 1: () => zOne(), '+': () => zTo(innerWidth / 2, innerHeight / 2, Z.k * 1.25), '=': () => zTo(innerWidth / 2, innerHeight / 2, Z.k * 1.25), '-': () => zTo(innerWidth / 2, innerHeight / 2, Z.k / 1.25) }[e.key];
+            if (f && !e.ctrlKey && !e.metaKey) { e.preventDefault(); f(); }
+        });
+    }
+    async function past() {
+        try { const all = (await call('runs')).runs; live = all.filter((r) => !r.done).map((r) => ({ ...r, seen: -1 })); runs = all.filter((r) => r.done).reverse(); } catch { runs = []; }
+    }
     async function boot() {
         try { S = await call('state'); } catch (e) { link(false); setTimeout(boot, 3000); return; }
         link(true); settle(); put('model', 'loras', 'sampling', 'size', 'seed', 'hires'); negative(); blur(blurred()); pull();
-        live = S.live.map((id) => ({ id, many: false, seen: -1, got: 0 })); buttons();   // страницу перезагрузили посреди рисования
+await past(); buttons(); show();                                           // страницу перезагрузили: запуски помнит Neo
         if (live.length) begin();
     }
     $('dl').innerHTML = svg('down'); $('prev').innerHTML = svg('left'); $('next').innerHTML = svg('right'); theme();
@@ -717,10 +845,13 @@
     $('cols').innerHTML = svg('folder') + '<span>Коллекции</span>'; $('cols').onclick = collections;
     $('gear').innerHTML = svg('gear'); $('gear').onclick = settings;
     $('gen').onclick = generate; $('stop').onclick = () => { halted = true; halt(false); }; $('skip').onclick = () => halt(true);
+    $('tiles').innerHTML = svg('grid'); $('tiles').onclick = () => { paneShut = !paneShut; mem.set('paneshut', paneShut); show(); }; $('back').onclick = () => look(null);
+    new ResizeObserver(layout).observe($('pane'));
     $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
-    document.addEventListener('keydown', (e) => { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
+    document.addEventListener('keydown', (e) => { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (document.querySelector('dialog[open]')) return; if (e.key === 'Escape' && !$('back').hidden) look(null); if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
+    zoom();
     let sx = null;
-    $('view').addEventListener('touchstart', (e) => { sx = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
-    $('view').addEventListener('touchend', (e) => { if (sx === null) return; const d = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(d) > 60) step(d < 0 ? 1 : -1); });
+    $('big').addEventListener('touchstart', (e) => { sx = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+    $('big').addEventListener('touchend', (e) => { if (sx === null) return; const d = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(d) > 60) step(d < 0 ? 1 : -1); });
     boot(); sys();
 })();

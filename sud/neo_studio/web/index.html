@@ -29,12 +29,18 @@
 <main class="main">
   <section class="center">
     <div class="view" id="view">
+      <div class="big" id="big">
       <div class="empty" id="empty">Здесь появится картинка<small>Ctrl+Enter в промпте тоже запускает</small></div>
       <img id="img" alt="" hidden>
       <a class="ic over save" id="dl" title="Сохранить эту картинку" aria-label="Сохранить эту картинку" hidden></a>
       <button class="ic over prev" id="prev" type="button" title="Предыдущая" aria-label="Предыдущая" hidden></button>
       <button class="ic over next" id="next" type="button" title="Следующая" aria-label="Следующая" hidden></button>
+      <button class="btn over back" id="back" type="button" hidden></button>
+      <button class="ic over full" id="full" type="button" title="На весь экран (или нажми на картинку)" aria-label="На весь экран" hidden></button>
+      <button class="ic over tog" id="tiles" type="button" hidden></button>
       <div class="info" id="info" hidden></div>
+      </div>
+      <div class="pane" id="pane"></div>
     </div>
     <div class="progress" id="progress" hidden><div class="bar"><b id="bar"></b></div><span id="ptext"></span></div>
     <div class="error" id="error" role="alert" hidden></div>
@@ -54,6 +60,18 @@
   <div class="split" id="split" role="separator" aria-orientation="vertical" aria-label="Ширина панели настроек" tabindex="0" title="Потяни, чтобы изменить ширину. Двойной щелчок вернёт как было"></div>
   <aside class="right" id="right"></aside>
 </main>
+<dialog class="lb" id="lb" tabindex="-1" autofocus aria-label="Просмотр картинки">
+  <img id="lbimg" alt="" draggable="false">
+  <div class="lbar">
+    <span id="lbinfo"></span><span class="sp"></span><span id="lbzoom"></span>
+    <button class="btn" id="lbfit" type="button" title="Вписать в экран (двойной щелчок или 0)">Вписать</button>
+    <button class="btn" id="lbone" type="button" title="Точка в точку (клавиша 1)">1:1</button>
+    <a class="ic" id="lbdl" title="Сохранить эту картинку" aria-label="Сохранить эту картинку"></a>
+    <button class="ic" id="lbx" type="button" title="Закрыть (Esc)" aria-label="Закрыть"></button>
+  </div>
+  <button class="ic over prev" id="lbprev" type="button" title="Предыдущая (←)" aria-label="Предыдущая"></button>
+  <button class="ic over next" id="lbnext" type="button" title="Следующая (→)" aria-label="Следующая"></button>
+</dialog>
 <script src="web/app.js"></script>
 <script src="web/collections.js"></script>
 </body>
