@@ -210,7 +210,18 @@
     // триггер-слова живут в самом промпте: видно и можно поправить руками
     const area = () => $('prompt'), hasWord = (w) => area().value.includes(w);
     const write = (t) => { area().value = t; U.prompt = t; save(); words(); };
-    const addWord = (w) => { if (!hasWord(w)) { const t = area().value.replace(/[\s,]+$/, ''); write(t ? t + ', ' + w : w); } };
+    // слово лоры встаёт в начало промпта, но после слов, которые там уже стоят: порядок = порядок нажатий
+    function front(t, w, known) {
+        let i = 0;
+        for (let hit = true; hit;) {
+            const from = i + t.slice(i).match(/^[\s,]*/)[0].length;
+            hit = known.find((k) => t.startsWith(k, from) && (/,\s*$/.test(k) || /^\s*(,|$)/.test(t.slice(from + k.length))));
+            if (hit) i = from + hit.length;
+        }
+        const tail = t.slice(i).replace(/^[\s,]+/, '');
+        return [t.slice(0, i).trimStart(), w, tail].filter(Boolean).reduce((a, b) => a + (/,\s*$/.test(a) ? ' ' : ', ') + b);
+    }
+    const addWord = (w) => { if (!hasWord(w)) write(front(area().value, w, U.loras.flatMap(wordsOf).filter(Boolean).sort((a, b) => b.length - a.length))); };
     function dropWord(w) {
         const t = area().value, i = t.indexOf(w);
         if (i >= 0) write((t.slice(0, i).replace(/[\s,]+$/, '') + ', ' + t.slice(i + w.length).replace(/^[\s,]+/, '')).replace(/^, |, $/g, ''));

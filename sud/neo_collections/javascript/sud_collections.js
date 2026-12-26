@@ -34,14 +34,26 @@
     const inPrompt = (stem) => { const a = area(); return !!a && tagRe(stem).test(a.value); };
     function write(text) { const a = area(); a.value = text; updateInput(a); }
     function addText(t) { const a = area(), v = a.value.trimEnd(); write(v ? v + (/[,.]$/.test(v) ? ' ' : ', ') + t : t); }
+    const led = new Set();                                                         // слова лор стоят в начале промпта, по порядку нажатий
+    function front(t, w, known) {
+        let i = 0;
+        for (let hit = true; hit;) {
+            const from = i + t.slice(i).match(/^[\s,]*/)[0].length;
+            hit = known.find((k) => t.startsWith(k, from) && (/,\s*$/.test(k) || /^\s*(,|$)/.test(t.slice(from + k.length))));
+            if (hit) i = from + hit.length;
+        }
+        const tail = t.slice(i).replace(/^[\s,]+/, '');
+        return [t.slice(0, i).trimStart(), w, tail].filter(Boolean).reduce((a, b) => a + (/,\s*$/.test(a) ? ' ' : ', ') + b);
+    }
+    function addWord(w) { if (!w || area().value.includes(w)) return; write(front(area().value, w, [...led].sort((a, b) => b.length - a.length))); led.add(w); }
     function dropText(t) { write(area().value.replace(t, '').replace(/(,\s*){2,}/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '')); }
     const weight = (id) => String(H.weight(id) ?? mem.get('w' + id, '1'));
     const H = window.SudcolHost || {                                               // обычный Neo: лоры живут тегами в промпте txt2img
         base: './sudcol/', label: 'В промпт', early: false,                        // early: можно ли брать лору, которой ещё нет на диске
-        weight: () => null, word: addText, has: (x) => !!x.stem && inPrompt(x.stem),
+        weight: () => null, word: addWord, has: (x) => !!x.stem && inPrompt(x.stem),
         weigh: (x, n) => { if (inPrompt(x.stem)) write(area().value.replace(tagRe(x.stem), `<lora:${x.stem}:${n}>`)); },
         drop: (x) => { write(area().value.replace(tagRe(x.stem), '')); dropText(x.words[0] || ''); return 'Убрал из промпта'; },
-        add: (x, n) => { const w = x.words[0]; if (w && !area().value.includes(w)) addText(w); addText(`<lora:${x.stem}:${n}>`); return 'Добавил в промпт txt2img с силой ' + n; },
+        add: (x, n) => { addWord(x.words[0]); addText(`<lora:${x.stem}:${n}>`); return 'Добавил в промпт txt2img с силой ' + n; },
         take(text, list) {                                                         // list нет: свои лоры в промпте остаются; есть: ставим скачанные лоры с картинки
             const old = area().value, got = (list || []).filter((i) => i.have), tags = list ? got.map((i) => `<lora:${i.have.stem}:${i.weight}>`) : old.match(/<lora:[^>]*>/g) || [];
             write([text, ...tags].join(tags.length ? ', ' : ''));
