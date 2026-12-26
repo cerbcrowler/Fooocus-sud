@@ -155,7 +155,7 @@ def _progress(done):
     while not done.wait(5):
         used = subprocess.run("du -s -B1 /workspace/dl /workspace/models 2>/dev/null | awk '{s+=$1} END {print s+0}'",
                               shell=True, capture_output=True, text=True).stdout.strip()
-        state["message"] = f"ставлю Neo, скачано {int(used or 0) / 1e9:.1f} ГБ"
+        state["message"] = f"ставлю Neo, скачано {float(used or 0) / 1e9:.1f} ГБ"
 
 
 # ---------- настройки и запуск ----------
