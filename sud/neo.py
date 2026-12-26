@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from sud import colab, runpod
 
 NEO_REPO = "https://github.com/Haoming02/sd-webui-forge-classic"
+NEO_SHA = "8b582a826d7e8e8f44b668c76305222a9268abf8"   # на ней проверены /sud и «Мои коллекции» (тренажёр стоит на ней же); менять вместе
 NEO = "/workspace/neo"
 VENV = f"{NEO}/venv"
 LOG = "/content/neo.log"
@@ -93,7 +94,7 @@ def install():
                   "curl build-essential ffmpeg libgl1 libglib2.0-0 libgomp1", "библиотеки")
     runpod._retry(f"curl -LsSf https://astral.sh/uv/install.sh | UV_UNMANAGED_INSTALL={UV} sh", "uv")
     if not os.path.exists(NEO):
-        runpod._retry(f"git clone -q --depth 1 -b neo {NEO_REPO} {NEO}", "Forge Neo")
+        runpod._retry(f"rm -rf {NEO} && git init -q {NEO} && git -C {NEO} fetch -q --depth 1 {NEO_REPO} {NEO_SHA} && git -C {NEO} checkout -q FETCH_HEAD", "Forge Neo")
     smi = subprocess.run("nvidia-smi", shell=True, capture_output=True, text=True).stdout
     cu, spec, index = pick_torch(smi)
     state["torch"] = cu
@@ -177,6 +178,16 @@ def install_collections():
         print("📁 вкладка «Мои коллекции» подключена", flush=True)
     except OSError as e:
         print(f"⚠️ «Мои коллекции» не подключились: {e}", flush=True)
+
+
+def install_studio():
+    """Свой интерфейс /sud поверх Neo: colab.period.pp.ua/sud/. Источник — тренажёр (sandbox-setup/neo-demo), сюда копия."""
+    try:
+        shutil.copytree(os.path.join(os.path.dirname(os.path.abspath(__file__)), "neo_studio"),
+                        f"{NEO}/extensions/sudden-studio", dirs_exist_ok=True)
+        print("🖌 интерфейс /sud подключён", flush=True)
+    except OSError as e:
+        print(f"⚠️ /sud не подключился: {e}", flush=True)
 
 
 def install_civitai():
@@ -321,6 +332,7 @@ def main(vps_host="128.140.12.50"):
         write_config(*files)
         install_theme()
         install_collections()
+        install_studio()
         install_civitai()
         stage("launch", "первый запуск Forge Neo (доставляет библиотеки)")
         threading.Thread(target=_watch, daemon=True).start()

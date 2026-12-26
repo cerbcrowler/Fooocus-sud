@@ -1,4 +1,5 @@
 // Вкладка «Мои коллекции»: личные коллекции civitai. Ключ живёт на сервере, сюда приходят только карточки.
+// Один код на два места: обычный Neo и окно в /sud. Что делают кнопки «В промпт», «Выбрать»…, решает H (/sud даёт свой SudcolHost).
 (function () {
     const LS = 'sudcol-';
     const mem = { get: (k, d) => { try { return localStorage.getItem(LS + k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(LS + k, v); } catch { /* приватный режим */ } } };
@@ -19,7 +20,7 @@
     const DIR = '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>';   // Lucide, ISC
     const ICON = { pic: svg('<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>'), x: svg('<path d="M18 6 6 18M6 6l12 12"/>'), left: svg('<path d="m15 18-6-6 6-6"/>'), right: svg('<path d="m9 18 6-6-6-6"/>'), folder: svg(DIR), minus: svg(DIR + '<path d="M9 13h6"/>') };
     async function call(path, body) {
-        const r = await fetch('./sudcol/' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Sudcol': '1' }, body: JSON.stringify(body) } : {});
+        const r = await fetch(H.base + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Sudcol': '1' }, body: JSON.stringify(body) } : {});
         const d = await r.json().catch(() => null);
         if (!r.ok || d === null) throw new Error((d && d.error) || 'Neo не ответил, попробуй ещё раз');
         return d;
@@ -34,7 +35,29 @@
     function write(text) { const a = area(); a.value = text; updateInput(a); }
     function addText(t) { const a = area(), v = a.value.trimEnd(); write(v ? v + (/[,.]$/.test(v) ? ' ' : ', ') + t : t); }
     function dropText(t) { write(area().value.replace(t, '').replace(/(,\s*){2,}/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '')); }
-    const weight = (id) => mem.get('w' + id, '1');
+    const weight = (id) => String(H.weight(id) ?? mem.get('w' + id, '1'));
+    const H = window.SudcolHost || {                                               // обычный Neo: лоры живут тегами в промпте txt2img
+        base: './sudcol/', label: 'В промпт', early: false,                        // early: можно ли брать лору, которой ещё нет на диске
+        weight: () => null, word: addText, has: (x) => !!x.stem && inPrompt(x.stem),
+        weigh: (x, n) => { if (inPrompt(x.stem)) write(area().value.replace(tagRe(x.stem), `<lora:${x.stem}:${n}>`)); },
+        drop: (x) => { write(area().value.replace(tagRe(x.stem), '')); dropText(x.words[0] || ''); return 'Убрал из промпта'; },
+        add: (x, n) => { const w = x.words[0]; if (w && !area().value.includes(w)) addText(w); addText(`<lora:${x.stem}:${n}>`); return 'Добавил в промпт txt2img с силой ' + n; },
+        take(text, list) {                                                         // list нет: свои лоры в промпте остаются; есть: ставим скачанные лоры с картинки
+            const old = area().value, got = (list || []).filter((i) => i.have), tags = list ? got.map((i) => `<lora:${i.have.stem}:${i.weight}>`) : old.match(/<lora:[^>]*>/g) || [];
+            write([text, ...tags].join(tags.length ? ', ' : ''));
+            return { say: !list ? 'Промпт заменён' : got.length < list.length ? `Взял промпт, лор: ${got.length} из ${list.length}, остальные сначала скачай` : 'Взял промпт и лоры: ' + got.length, undo: () => write(old) };
+        },
+        async choose(have) {
+            gradioApp().getElementById('forge_refresh_checkpoint')?.click();       // Neo узнаёт о новом файле
+            note('Переключаю модель…');
+            await new Promise((r) => setTimeout(r, 2000));
+            selectCheckpoint('civitai/' + have.file, []);                          // [] = энкодер и VAE не трогать
+            const box = () => gradioApp().querySelector('#setting_sd_model_checkpoint input')?.value || '';
+            for (let i = 0; i < 24 && !box().includes(have.stem); i++) await new Promise((r) => setTimeout(r, 500));
+            return box().includes(have.stem) ? 'Модель выбрана: ' + have.title : 'Не переключилась сама: выбери её в поле Checkpoint сверху';
+        },
+    };
+    const choose = async (have) => { try { note(await H.choose(have)); } catch (e) { note(e.message); } paint(); };
 
     // ───── данные ─────
     async function pull() {
@@ -68,7 +91,7 @@
         head(); build();
     }
     async function refresh() {
-        S.busy = true; head();
+        S.busy = true; head(); H.edited?.();
         const old = S.cur;
         await loadCols();
         if (S.err) { S.busy = false; head(); build(); return; }
@@ -136,9 +159,9 @@
         if (at < 0) return;
         S.items.splice(at, 1); build();
         const back = () => { if (S.cur === cid && !S.items.includes(m)) { S.items.splice(at, 0, m); build(); } };
-        try { await call('save', { item: m.id, remove: [cid] }); } catch (e) { back(); note(e.message); return; }
+        try { await call('save', { item: m.id, remove: [cid] }); H.edited?.(); } catch (e) { back(); note(e.message); return; }
         note(`Убрал из «${colName(cid)}»`, async () => {
-            try { await call('save', { item: m.id, add: [cid] }); back(); note('Вернул в коллекцию'); } catch (e) { note(e.message); }
+            try { await call('save', { item: m.id, add: [cid] }); H.edited?.(); back(); note('Вернул в коллекцию'); } catch (e) { note(e.message); }
         });
     }
     async function folders(m, type = 'Model') {
@@ -155,7 +178,7 @@
         add.onclick = async () => {
             if (!name.value.trim()) { name.focus(); return; }
             add.disabled = true; bad.textContent = '';
-            try { const c = await call('create', { name: name.value, type }); S.cols.push(c); sortCols(); now.add(c.id); name.value = ''; draw(); head(); } catch (e) { bad.textContent = e.message; }
+            try { const c = await call('create', { name: name.value, type }); S.cols.push(c); H.edited?.(); sortCols(); now.add(c.id); name.value = ''; draw(); head(); } catch (e) { bad.textContent = e.message; }
             add.disabled = false;
         };
         save.onclick = async () => {
@@ -163,7 +186,7 @@
             const plus = [...now].filter((x) => !had.has(x)), minus = [...had].filter((x) => !now.has(x) && mine.has(x));
             if (!plus.length && !minus.length) { d.close(); return; }
             save.disabled = true; bad.textContent = '';
-            try { await call('save', { item: m.id, type, add: plus, remove: minus }); } catch (e) { bad.textContent = e.message; save.disabled = false; return; }
+            try { await call('save', { item: m.id, type, add: plus, remove: minus }); H.edited?.(); } catch (e) { bad.textContent = e.message; save.disabled = false; return; }
             d.close();
             if (!S.mine && minus.includes(S.cur)) { S.items = S.items.filter((x) => x.id !== m.id); build(); }
             else if (!S.mine && plus.includes(S.cur)) open(S.cur, true);
@@ -179,12 +202,12 @@
             try {
                 const c = await call(id ? 'rename' : 'create', id ? { id, name: inp.value, type: colOf(id).type } : { name: inp.value, type: kind.value });
                 if (id) colOf(id).name = c.name; else S.cols.push(c);
-                sortCols(); head(); d.close(); note(id ? 'Переименовал на civitai' : 'Создал: ' + c.name);
+                H.edited?.(); sortCols(); head(); d.close(); note(id ? 'Переименовал на civitai' : 'Создал: ' + c.name);
             } catch (x) { bad.textContent = x.message; ok.disabled = false; }
         } } }, inp, !id && kind, bad, el('div', { className: 'sc-row end' }, el('button', { type: 'button', textContent: 'Отмена', on: { click: () => d.close() } }), ok)));
         inp.focus(); inp.select();
     }
-    const act = async (path, body) => { try { await call(path, body); } catch (e) { note(e.message); } pull(); };
+    const act = async (path, body) => { try { await call(path, body); } catch (e) { note(e.message); } pull(); H.changed?.(); };
 
     // ───── шапка ─────
     function head() {
@@ -253,7 +276,7 @@
                 if (m.versions.length > 1) body.append(sel('Версия', m.versions.map((x) => [x.id, x.name + ' · ' + x.base]), cv.id, (i) => { S.pick[key] = { v: i }; }));
                 else body.append(el('small', { textContent: [cv.name, cv.base].filter(Boolean).join(' · ') }));
                 if (cv.files.length > 1) body.append(sel('Файл', cv.files.map((x) => [x.id, size(x.mb) + ' · ' + x.name]), cf.id, (i) => { S.pick[key] = { v: cv.id, f: i }; }));
-                if (cv.words.length) body.append(el('div', { className: 'sc-words' }, ...cv.words.map((w) => el('button', { type: 'button', textContent: w, title: 'Добавить в промпт: ' + w, on: { click: () => { addText(w); note('Слово добавлено в промпт'); } } }))));
+                if (cv.words.length) body.append(el('div', { className: 'sc-words' }, ...cv.words.map((w) => el('button', { type: 'button', textContent: w, title: 'Добавить в промпт: ' + w, on: { click: () => { H.word(w); note('Слово добавлено в промпт'); } } }))));
             }
             const foot = el('div', { className: 'sc-foot' });
             c.replaceChildren(pic, body, foot);
@@ -278,32 +301,29 @@
         c.classList.toggle('have', !!have);
         if (!cf) return foot.replaceChildren(el('small', { textContent: 'Недоступна: удалена, скрыта или нет подходящего файла' }));
         if (have && m.kind === 'lora') {
-            const on = inPrompt(have.stem);
+            const on = H.has(have), x = { ...have, base: cv.base };
             const w = el('input', { type: 'number', step: 0.1, min: -2, max: 3, value: weight(m.id), ariaLabel: 'Сила LoRA', title: 'Сила LoRA', on: { change: (e) => {
                 const n = Number(e.target.value); if (!Number.isFinite(n) || e.target.value === '') { e.target.value = weight(m.id); return; }
-                mem.set('w' + m.id, n); if (inPrompt(have.stem)) write(area().value.replace(tagRe(have.stem), `<lora:${have.stem}:${n}>`));
+                mem.set('w' + m.id, n); if (H.has(have)) H.weigh(have, n);
             } } });
-            const go = btn(on ? 'Убрать' : 'В промпт', on ? 'on' : 'main', () => {
-                const word = have.words[0];
-                if (inPrompt(have.stem)) { write(area().value.replace(tagRe(have.stem), '')); dropText(word || ''); note('Убрал из промпта'); }
-                else { if (word && !area().value.includes(word)) addText(word); addText(`<lora:${have.stem}:${weight(m.id)}>`); note('Добавил в промпт txt2img'); }
-                paint();
-            }, on ? 'Убрать из промпта' : 'Добавить в промпт');
+            const go = btn(on ? 'Убрать' : H.label, on ? 'on' : 'main', () => { note(H.has(have) ? H.drop(have) : H.add(x, Number(weight(m.id)))); paint(); });
             return foot.replaceChildren(go, w, del(btn, have));
         }
-        if (have) return foot.replaceChildren(btn('Выбрать', 'main', () => choose(have), 'Сделать основной моделью'), del(btn, have));
+        if (have) return foot.replaceChildren(btn('Выбрать', 'main', () => choose({ ...have, base: cv.base }), 'Сделать основной моделью'), del(btn, have));
         if (job && job.state !== 'err') {
             const p = job.total ? Math.min(100, Math.round(job.done / job.total * 100)) : 0;
             return foot.replaceChildren(el('div', { className: 'sc-bar' }, el('i', { style: `width:${p}%` }), el('span', { textContent: job.state === 'wait' ? 'в очереди' : p + '%' })), btn('Стоп', '', () => act('cancel', { id: job.id })));
         }
-        foot.replaceChildren(btn('Скачать · ' + size(cf.mb), cv.paid ? 'wide' : 'main', () => act('download', { version: cv.id, file: cf.id })),
+        const soon = H.early && m.kind === 'lora' && !cv.paid && { model: m.id, version: cv.id, title: m.name, vname: cv.name, words: cv.words, img: cv.img, paid: '', base: cv.base };
+        foot.replaceChildren(...(soon ? [btn(H.has(soon) ? 'Убрать' : H.label, H.has(soon) ? 'on' : 'main', () => { note(H.has(soon) ? H.drop(soon) : H.add(soon, Number(weight(m.id)))); moved(); }, 'Скачается сама')] : []),
+            btn('Скачать · ' + size(cf.mb), cv.paid || soon ? 'wide' : 'main', () => act('download', { version: cv.id, file: cf.id })),
             ...(job ? [el('small', { className: 'bad', textContent: job.error })] : cv.paid ? [el('small', { textContent: 'Скачается, только если купил на civitai' })] : []));
     }
     function del(btn, have) {
         const b = btn('Удалить', 'del', () => {
             if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Точно?'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Удалить'; }, 3000); return; }
-            if (have.kind === 'lora' && inPrompt(have.stem)) { write(area().value.replace(tagRe(have.stem), '')); dropText(have.words[0] || ''); }
-            call('delete', { file_id: have.file_id }).then(() => note('Удалил с диска'), (e) => note(e.message)).then(pull).then(() => S.mine && build());
+            if (have.kind === 'lora' && H.has(have)) H.drop(have);
+            call('delete', { file_id: have.file_id }).then(() => note('Удалил с диска'), (e) => note(e.message)).then(pull).then(() => { S.mine && build(); H.changed?.(); });
         }, 'Удалить файл с диска');
         return b;
     }
@@ -350,7 +370,7 @@
         function head2() {
             const cv = e.v();
             top.replaceChildren(...(m.versions.length > 1 ? [opt('Версия модели', m.versions.map((x) => [x.id, x.name + ' · ' + x.base]), cv.id, (i) => { S.pick[key] = { v: Number(i) }; e.c._draw(); one(key); head2(); if (!G.all) load(); })] : []),
-                ...(cv && cv.words.length ? [el('div', { className: 'sc-words' }, ...cv.words.map((w) => el('button', { type: 'button', textContent: w, title: 'Добавить в промпт', on: { click: () => { addText(w); note('Слово добавлено в промпт'); } } })))] : []));
+                ...(cv && cv.words.length ? [el('div', { className: 'sc-words' }, ...cv.words.map((w) => el('button', { type: 'button', textContent: w, title: 'Добавить в промпт', on: { click: () => { H.word(w); note('Слово добавлено в промпт'); } } })))] : []));
             if (!inf) return;
             const iv = (cv && inf.versions[cv.id]) || {};
             facts.replaceChildren(...[[inf.author && 'Автор', inf.author], [cv && 'База', cv && cv.base], [iv.date && 'Вышла', (iv.date || '').split('-').reverse().join('.')], ['Скачали', num(inf.downloads)], ['Лайков', num(inf.likes)]]
@@ -386,12 +406,11 @@
         one(key); head2(); load();
         call('info?model=' + m.id).then((r) => { inf = r; head2(); }, (x) => { facts.replaceChildren(el('small', { className: 'bad', textContent: x.message })); });
     }
-    function takePrompt(text, tags) {                                              // tags нет: свои лоры в промпте остаются; есть: ставим лоры с картинки
-        const a = area(), old = a.value, mine = tags || old.match(/<lora:[^>]*>/g) || [];
+    function takePrompt(text, list) {
         const clean = text.replace(/<lora:[^>]*>/g, '').replace(/(,\s*){2,}/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
-        write([clean, ...mine].join(mine.length ? ', ' : ''));
-        note(tags ? 'Взял промпт и лоры: ' + tags.length : 'Промпт заменён', () => { write(old); paint(); });
-        paint();
+        const r = H.take(clean, list);
+        note(r.say, () => { r.undo(); paint(); });
+        moved();
     }
     function view(G, at, load) {
         const box = el('div', { className: 'sc-view' }), side = el('div', { className: 'sc-vside' });
@@ -409,17 +428,19 @@
         // Модель и лоры картинки: скачать прямо отсюда и вставить с той же силой
         const mineOf = (r) => S.state.local.find((l) => l.version === r.version);
         const power = (r) => (Number.isFinite(Number(r.strength ?? 1)) ? Math.round(Number(r.strength ?? 1) * 100) / 100 : 1);
+        const soon = (r) => ({ model: r.model, version: r.version, title: r.name, vname: r.vname, words: r.words || [], img: r.img || null, paid: r.paid, base: r.base });
         function resRow(r) {
             const have = mineOf(r), job = S.state.jobs.find((j) => j.version === r.version && j.state !== 'ok'), acts = [];
             const btn = (t, cls, fn, title) => el('button', { type: 'button', className: 'sc-btn ' + cls, textContent: t, title: title || t, on: { click: fn } });
             if (have && r.kind === 'lora') {
-                const on = inPrompt(have.stem);
-                acts.push(btn(on ? 'Убрать' : 'В промпт', on ? 'on' : '', () => {
-                    if (on) { write(area().value.replace(tagRe(have.stem), '')); dropText(have.words[0] || ''); } else { mem.set('w' + r.model, power(r)); const w = have.words[0]; if (w && !area().value.includes(w)) addText(w); addText(`<lora:${have.stem}:${power(r)}>`); }
-                    note(on ? 'Убрал из промпта' : 'Добавил с силой ' + power(r)); paint();
+                const on = H.has(have);
+                acts.push(btn(on ? 'Убрать' : H.label, on ? 'on' : '', () => {
+                    if (!on) mem.set('w' + r.model, power(r));
+                    note(on ? H.drop(have) : H.add({ ...have, base: r.base }, power(r))); paint();
                 }));
-            } else if (have) acts.push(btn('Выбрать', '', () => choose(have), 'Сделать основной моделью'));
+            } else if (have) acts.push(btn('Выбрать', '', () => choose({ ...have, base: r.base }), 'Сделать основной моделью'));
             else if (job && job.state !== 'err') acts.push(el('small', { textContent: job.state === 'wait' ? 'в очереди' : (job.total ? Math.round(job.done / job.total * 100) : 0) + '%' }), btn('Стоп', '', () => act('cancel', { id: job.id })));
+            else if (r.file && H.early && r.kind === 'lora' && !r.paid) acts.push(btn(H.has(r) ? 'Убрать' : H.label + ' · ' + size(r.file.mb), H.has(r) ? 'on' : '', () => { note(H.has(r) ? H.drop(r) : H.add(soon(r), power(r))); moved(); }, 'Скачается сама'));
             else if (r.file) acts.push(btn('Скачать · ' + size(r.file.mb), '', () => act('download', { version: r.version, file: r.file.id })));
             const info = [r.kind === 'ckpt' ? 'модель' : r.kind === 'lora' ? '' : r.type, r.vname, r.paid].filter(Boolean).join(' · ');
             return el('li', {}, el('div', { className: 'sc-rn' }, el('a', { href: `https://civitai.red/models/${Number(r.model)}?modelVersionId=${Number(r.version)}`, target: '_blank', rel: 'noopener noreferrer', textContent: r.name || '№ ' + r.model }),
@@ -433,17 +454,17 @@
             const text = (t, v, ...btns) => v && el('section', {}, el('h4', { textContent: t }), el('div', { className: 'sc-prompt', textContent: v }), el('div', { className: 'sc-row wrap' }, ...btns, el('button', { type: 'button', textContent: 'Копировать', on: { click: () => copy(v) } })));
             function show(p, state) {
                 const list = el('ul', { className: 'sc-res' }), res = (p && p.resources) || [], loras = res.filter((r) => r.kind === 'lora');
-                const all = loras.length > 0 && el('button', { type: 'button', textContent: 'Промпт и лоры', title: 'Заменить промпт и поставить скачанные лоры с силой, как на картинке', on: { click: () => {
-                    const got = loras.filter(mineOf); takePrompt(p.prompt, got.map((r) => `<lora:${mineOf(r).stem}:${power(r)}>`));
-                    if (got.length < loras.length) root.querySelector('.sc-note').firstChild.data = `Взял промпт, лор: ${got.length} из ${loras.length}, остальные сначала скачай`;
+                const all = loras.length > 0 && el('button', { type: 'button', textContent: 'Промпт и лоры', title: H.early ? 'Заменить промпт и поставить лоры с силой, как на картинке. Недостающие скачаются сами' : 'Заменить промпт и поставить скачанные лоры с силой, как на картинке', on: { click: () => {
+                    takePrompt(p.prompt, loras.map((r) => ({ have: mineOf(r), soon: r.file && !r.paid ? soon(r) : null, base: r.base, weight: power(r) })));
                 } } });
                 vpaint = () => list.replaceChildren(...res.map(resRow)); vpaint();
                 side.replaceChildren(...[el('div', { className: 'sc-facts' }, ...[x.user && 'Автор: ' + x.user, x.w + '×' + x.h, x.likes && '♥ ' + num(x.likes)].filter(Boolean).map((t) => el('span', { textContent: t })),
                     el('a', { href: 'https://civitai.red/images/' + Number(x.id), target: '_blank', rel: 'noopener noreferrer', textContent: 'На civitai' })),
-                    p && p.prompt ? text('Промпт', p.prompt, el('button', { type: 'button', className: 'sc-btn main', textContent: 'Взять промпт', title: 'Заменить промпт в txt2img, твои лоры останутся', on: { click: () => takePrompt(p.prompt) } }), all) : !state && el('small', { textContent: 'Автор картинки не показал промпт' }),
+                    p && p.prompt ? text('Промпт', p.prompt, el('button', { type: 'button', className: 'sc-btn main', textContent: 'Взять промпт', title: 'Заменить промпт, твои лоры останутся', on: { click: () => takePrompt(p.prompt) } }), all) : !state && el('small', { textContent: 'Автор картинки не показал промпт' }),
                     res.length > 0 && el('section', {}, el('h4', { textContent: 'Чем сделано' }), list),
                     p && p.loras && p.loras.some((l) => l.name) && !res.length && !state && el('section', {}, el('h4', { textContent: 'Лоры' }), el('div', { textContent: p.loras.filter((l) => l.name).map((l) => l.name + (l.weight && ' · ' + l.weight)).join(', ') })),
-                    p && Object.keys(p.params).length > 0 && el('section', {}, el('h4', { textContent: 'Настройки' }), el('div', { className: 'sc-facts' }, ...Object.entries(p.params).map(([k, v]) => el('span', {}, el('b', { textContent: k + ': ' }), v)))),
+                    p && Object.keys(p.params).length > 0 && el('section', {}, el('h4', { textContent: 'Настройки' }), el('div', { className: 'sc-facts' }, ...Object.entries(p.params).map(([k, v]) => el('span', {}, el('b', { textContent: k + ': ' }), v))),
+                        H.params && el('button', { type: 'button', style: 'margin-top:8px', textContent: 'Взять настройки', title: 'Поставить семплер, шаги, CFG, сид и размер, как у этой картинки', on: { click: () => { const r = H.params(p.params, x); note(r.say, r.undo && (() => { r.undo(); paint(); })); } } })),
                     p && text('Чего избегать (negative)', p.negative), state && el('small', { textContent: state })].filter(Boolean));
             }
             show(x.gen || x.meta, x.gen ? '' : 'Узнаю модель и лоры…');
@@ -452,16 +473,7 @@
         }
         draw();
     }
-    async function choose(have) {
-        gradioApp().getElementById('forge_refresh_checkpoint')?.click();   // Neo узнаёт о новом файле
-        note('Переключаю модель…');
-        await new Promise((r) => setTimeout(r, 2000));
-        const sub = 'civitai/' + have.file;
-        selectCheckpoint(sub, []);                                          // [] = энкодер и VAE не трогать
-        const box = () => gradioApp().querySelector('#setting_sd_model_checkpoint input')?.value || '';
-        for (let i = 0; i < 24 && !box().includes(have.stem); i++) await new Promise((r) => setTimeout(r, 500));
-        note(box().includes(have.stem) ? 'Модель выбрана: ' + have.title : 'Не переключилась сама: выбери её в поле Checkpoint сверху');
-    }
+    const moved = () => { paint(); if (H.early) setTimeout(pull, 700); };           // /sud докачивает лору сам: подхватить ход загрузки
     const paint = () => { for (const k of cards.keys()) one(k); if (vpaint) vpaint(); head(); };
 
     // ───── запуск ─────
@@ -471,8 +483,8 @@
         await loadCols();
         pull(); open(S.cur);
     }
-    onUiLoaded(function () {
-        root = gradioApp().getElementById('sudcol');
+    function mount(box) {
+        root = box;
         if (!root) return;
         const tool = (cls, text, fn, title) => el('button', { type: 'button', className: cls + ' sc-tool', textContent: text, title: title || text, on: { click: fn } });
         root.append(
@@ -483,10 +495,11 @@
                 tool('sc-ren', 'Переименовать', () => naming(S.cur), 'Переименовать открытую коллекцию'),
                 tool('sc-refresh', 'Обновить', refresh, 'Перечитать коллекции с civitai'),
                 tool('sc-mine', '', () => { S.mine = !S.mine; head(); build(); }, 'Показать всё, что скачано'),
-                tool('sc-hide', 'Размыть 18+', () => { S.hide = !S.hide; mem.set('hide', S.hide ? '1' : '0'); head(); }),
+                tool('sc-hide', 'Размыть 18+', () => { S.hide = !S.hide; mem.set('hide', S.hide ? '1' : '0'); head(); H.blur?.(S.hide); }),
                 el('span', { className: 'sc-free' })),
             el('div', { className: 'sc-chips' }), el('div', { className: 'sc-msg' }), grid = el('div', { className: 'sc-grid' }), el('div', { className: 'sc-more sc-pmore' }), el('div', { className: 'sc-note', role: 'status' }));
         head();
-        new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { if (started) pull(); else start(); } }).observe(root);
-    });
+        new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { S.hide = mem.get('hide', '0') === '1'; head(); if (started) pull(); else start(); } }).observe(root);
+    }
+    if (window.SudcolHost) window.SudcolHost.mount = mount; else onUiLoaded(() => mount(gradioApp().getElementById('sudcol')));
 })();

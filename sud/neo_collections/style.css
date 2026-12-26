@@ -38,7 +38,7 @@
 #sudcol .sc-bar { position: relative; flex: 1; height: 36px; border-radius: 8px; background: var(--c-2); overflow: hidden; text-align: center; line-height: 36px; }
 #sudcol .sc-bar i { position: absolute; inset: 0 auto 0 0; background: var(--c-br); opacity: .35; }
 #sudcol .sc-bar span { position: relative; }
-#sudcol .sc-note { position: fixed; left: 50%; bottom: 84px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; z-index: 1000; max-width: 90vw; padding: 10px 16px; border-radius: 10px; background: var(--c-fg); color: var(--s-bg, #fff); transition: opacity .15s, transform .15s; }
+#sudcol .sc-note { position: fixed; left: 50%; bottom: 84px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; z-index: 1000; width: max-content; max-width: min(90vw, 560px); padding: 10px 16px; border-radius: 10px; background: var(--c-fg); color: var(--s-bg, #fff); transition: opacity .15s, transform .15s; }
 #sudcol .sc-note.on { opacity: 1; transform: translate(-50%, 0); }
 #sudcol .sc-top .sc-sort { width: auto; font-size: 14px; }
 #sudcol .sc-chip.add { border-style: dashed; background: none; }

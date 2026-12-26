@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>sud · Krea 2</title>
+<link rel="stylesheet" href="web/app.css">
+<link rel="stylesheet" href="web/collections.css">
+<script>
+  // тема до отрисовки, чтобы не мигало; настройка общая с обычным Neo
+  try { document.documentElement.dataset.theme = localStorage.getItem('sudden-neo-theme') === 'light' ? 'light' : 'dark'; } catch (e) {}
+</script>
+</head>
+<body>
+<header class="top">
+  <span class="logo">sud</span>
+  <span class="st" id="conn"><i class="dot"></i><span>подключаюсь…</span></span>
+  <div class="sys" id="sys" hidden></div>
+  <button class="btn cols" id="cols" type="button" title="Мои коллекции civitai" aria-label="Мои коллекции"></button>
+  <a class="btn" href="../" title="Обычный интерфейс Neo: img2img и всё остальное"><span><span class="wideonly">Обычный </span>Neo</span></a>
+  <button class="ic" id="theme" type="button"></button>
+  <button class="ic" id="gear" type="button" title="Настройки" aria-label="Настройки"></button>
+</header>
+<main class="main">
+  <section class="center">
+    <div class="view" id="view">
+      <div class="empty" id="empty">Здесь появится картинка<small>Ctrl+Enter в промпте тоже запускает</small></div>
+      <img id="img" alt="" hidden>
+      <a class="ic over save" id="dl" title="Сохранить эту картинку" aria-label="Сохранить эту картинку" hidden></a>
+      <button class="ic over prev" id="prev" type="button" title="Предыдущая" aria-label="Предыдущая" hidden></button>
+      <button class="ic over next" id="next" type="button" title="Следующая" aria-label="Следующая" hidden></button>
+      <div class="info" id="info" hidden></div>
+    </div>
+    <div class="progress" id="progress" hidden><div class="bar"><b id="bar"></b></div><span id="ptext"></span></div>
+    <div class="error" id="error" role="alert" hidden></div>
+    <div class="ask">
+    <div class="prompt">
+      <textarea id="prompt" rows="3" placeholder="Что нарисовать? Пиши обычными фразами" aria-label="Промпт"></textarea>
+      <div class="neg" id="neg" hidden><textarea id="negative" rows="2" placeholder="Чего не должно быть (негатив)" aria-label="Негативный промпт"></textarea></div>
+    </div>
+    <div class="go">
+      <span class="hint" id="wait"></span>
+      <button class="btn" id="skip" type="button" title="Бросить эту картинку и перейти к следующей" hidden>Пропустить</button>
+      <button class="btn stop" id="stop" type="button" hidden>Стоп</button>
+      <button class="gen" id="gen" type="button">Создать</button>
+    </div>
+    </div>
+  </section>
+  <div class="split" id="split" role="separator" aria-orientation="vertical" aria-label="Ширина панели настроек" tabindex="0" title="Потяни, чтобы изменить ширину. Двойной щелчок вернёт как было"></div>
+  <aside class="right" id="right"></aside>
+</main>
+<script src="web/app.js"></script>
+<script src="web/collections.js"></script>
+</body>
+</html>

@@ -13,6 +13,7 @@ import shutil
 import sys
 import threading
 import time
+import types
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
@@ -30,6 +31,7 @@ UA = {"User-Agent": "Mozilla/5.0 (sudden-collections)"}
 KINDS = {"LORA": "lora", "LoCon": "lora", "DoRA": "lora", "Checkpoint": "ckpt"}
 EXT = {"lora": (".safetensors",), "ckpt": (".safetensors", ".gguf")}
 MAX_MB = int(os.environ.get("SUDCOL_MAX_MB") or 0)      # 0 = без предела; в тренажёре стоит предел
+DEMO = os.environ.get("SUD_DEMO") == "1"
 KEEP_FREE = int(os.environ.get("SUDCOL_KEEP_FREE_GB") or 3) * 1024 ** 3
 FRESH = 600
 
@@ -37,7 +39,7 @@ lock = threading.RLock()
 cache: dict[int, tuple[float, list]] = {}     # коллекция → (когда, модели)
 known: dict[int, dict] = {}                   # версия → {model, version, files}
 jobs: dict[str, dict] = {}
-worker = ThreadPoolExecutor(1)                # качаем по одной
+workers = {k: ThreadPoolExecutor(1) for k in ("lora", "ckpt")}      # качаем по одной, но лоры не ждут чекпоинт на 12 ГБ
 
 
 class Oops(Exception):
@@ -159,7 +161,7 @@ def gen(image: int) -> dict:
         f = k["version"]["files"][0] if k and k["version"]["files"] else None
         out.append({"model": r["modelId"], "version": r.get("versionId") or 0, "name": r.get("modelName") or "", "vname": r.get("versionName") or "", "type": r.get("modelType") or "",
                     "kind": KINDS.get(r.get("modelType")), "base": r.get("baseModel") or "", "strength": r.get("strength"),
-                    "file": {"id": f["id"], "mb": f["mb"]} if f else None, "paid": k["version"]["paid"] if k else ""})
+                    "file": {"id": f["id"], "mb": f["mb"]} if f else None, "words": k["version"]["words"] if k else [], "img": k["version"]["img"] if k else None, "paid": k["version"]["paid"] if k else ""})
     out.sort(key=lambda r: {"ckpt": 0, "lora": 1}.get(r["kind"], 2))
     if any(r["kind"] == "ckpt" for r in out):
         m["params"].pop("Модель", None)
@@ -259,7 +261,11 @@ def slim(m: dict) -> dict:
         files = []
         for f in v.get("files") or []:
             name = f.get("name") or ""
-            if f.get("type") not in ("Model", "Pruned Model", "Diffusion Model") or not name.lower().endswith(EXT.get(kind, ())):
+            big = (f.get("sizeKB") or 0) > 1.5 * 1024 ** 2
+            # int8/bf16 чекпоинта авторы часто кладут как «Other»: узнаём по размеру; мелочь рядом с чекпоинтом — это лоры и VAE
+            ok = f.get("type") in ("Model", "Pruned Model", "Diffusion Model") or (
+                kind == "ckpt" and f.get("type") == "Other" and big and not re.search(r"vae|encoder|clip|lora|qwen.?3|t5", name.lower()))
+            if not ok or not name.lower().endswith(EXT.get(kind, ())) or (kind == "ckpt" and re.search(r"(?<![a-z])lora(?![a-z])", name.lower()) and not big):
                 continue
             files.append({"id": f["id"], "name": name, "mb": round((f.get("sizeKB") or 0) / 1024, 1), "primary": bool(f.get("primary")),
                           "url": f.get("downloadUrl"), "sha": ((f.get("hashes") or {}).get("SHA256") or "").lower()})
@@ -367,6 +373,19 @@ def fetch(j: dict) -> None:
         if u.scheme != "https" or u.hostname not in HOSTS:
             raise Oops("странный адрес файла")
         j["state"], sha = "run", hashlib.sha256()
+        if DEMO and kind == "ckpt":           # тренажёр: 12 ГБ качаем понарошку, на диск ляжет пустышка
+            j["total"] = int(f["mb"] * 1048576)
+            for n in range(1, 41):
+                if j["stop"]:
+                    raise Oops("отменено")
+                time.sleep(0.3)
+                j["done"] = j["total"] * n // 40
+            with open(os.path.join(d, name), "wb") as w:
+                w.write(b"demo")
+            with open(os.path.join(d, os.path.splitext(name)[0] + ".json"), "w", encoding="utf-8") as w:
+                json.dump({"sud": {"file": name, "model": info["model"], "version": v["id"], "file_id": f["id"], "title": info["title"], "words": v["words"], "vname": v["name"], "img": v["img"]}}, w, ensure_ascii=False)
+            j["state"] = "ok"
+            return
         # requests сам убирает ключ из заголовков, когда civitai перекидывает на чужое хранилище
         with requests.get(f["url"], headers=headers(), stream=True, timeout=(20, 60)) as r:
             if r.status_code in (401, 403):
@@ -427,6 +446,54 @@ def state() -> dict:
     while not os.path.isdir(d):
         d = os.path.dirname(d)
     return {"local": local(), "jobs": js, "free_gb": round(max(0, shutil.disk_usage(d).free - KEEP_FREE) / 1024 ** 3, 1)}
+
+
+def enqueue(version: int, file: int) -> None:
+    with lock:
+        info = known.get(version)
+        f = next((f for f in info["version"]["files"] if f["id"] == file), None) if info else None
+        if not f:
+            raise Oops("обнови коллекцию и попробуй ещё раз")
+        if any(j["file"] == file and not j.get("end") for j in jobs.values()) or any(x["file_id"] == file for x in local()):
+            raise Oops("уже скачано или качается")
+        j = {"id": uuid.uuid4().hex, "file": file, "version": version, "model": info["model"], "title": info["title"], "state": "wait",
+             "done": 0, "total": 0, "stop": False, "_info": info, "_file": f}
+        jobs[j["id"]] = j
+    workers[info["kind"]].submit(fetch, j)
+
+
+def find(version: int) -> dict | None:
+    return next((x for x in local() if x["version"] == version), None)
+
+
+def job(version: int) -> dict | None:
+    """Последняя загрузка этой версии."""
+    with lock:
+        return next((j for j in reversed(list(jobs.values())) if j["version"] == version), None)
+
+
+def want(model: int, version: int, file: int = 0) -> None:
+    """Нужна эта версия: нет на диске и не качается → в очередь. После нового пода страница помнит лоры, а мы о них ещё не знаем: спросим civitai."""
+    if file:                                  # чекпоинт: важна не только версия, но и сжатие
+        with lock:
+            if any(j["file"] == file and not j.get("end") for j in jobs.values()):
+                return
+        if any(x["file_id"] == file for x in local()):
+            return
+    else:
+        j = job(version)
+        if find(version) or (j and not j.get("end")):
+            return
+    if version not in known:
+        for m in api("v1/models", {"ids": str(model), "nsfw": "true", "limit": 1}).get("items") or []:
+            slim(m)
+    k = known.get(version)
+    if not k or not k["version"]["files"]:
+        raise Oops("на civitai её больше нет")
+    enqueue(version, file or k["version"]["files"][0]["id"])
+
+
+shared.sudcol = types.SimpleNamespace(find=find, job=job, want=want, Oops=Oops, home=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # для /sud (sudden-studio)
 
 
 # ───────── адреса для вкладки ─────────
@@ -514,17 +581,16 @@ def on_app(_, app: FastAPI):
         def go():
             if not x_sudcol:
                 raise Oops("нет доступа")
-            with lock:
-                info = known.get(version)
-                f = next((f for f in info["version"]["files"] if f["id"] == file), None) if info else None
-                if not f:
-                    raise Oops("обнови коллекцию и попробуй ещё раз")
-                if any(j["file"] == file and not j.get("end") for j in jobs.values()) or any(x["file_id"] == file for x in local()):
-                    raise Oops("уже скачано или качается")
-                j = {"id": uuid.uuid4().hex, "file": file, "version": version, "model": info["model"], "title": info["title"], "state": "wait",
-                     "done": 0, "total": 0, "stop": False, "_info": info, "_file": f}
-                jobs[j["id"]] = j
-            worker.submit(fetch, j)
+            enqueue(version, file)
+            return {"ok": True}
+        return guard(go)
+
+    @app.post("/sudcol/want")
+    def _want(model: int = Body(...), version: int = Body(...), file: int = Body(0), x_sudcol: str = Header("")):
+        def go():
+            if not x_sudcol:
+                raise Oops("нет доступа")
+            want(model, version, file)
             return {"ok": True}
         return guard(go)
 
