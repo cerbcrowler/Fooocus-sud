@@ -30,6 +30,7 @@
         eye: '<path d="M2 12.3a1 1 0 0 1 0-.7 10.8 10.8 0 0 1 20 0 1 1 0 0 1 0 .7 10.8 10.8 0 0 1-20 0"/><circle cx="12" cy="12" r="3"/>',
         info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
         face: '<path d="M16 5h6M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><circle cx="12" cy="10" r="3"/><path d="M6.5 21a5.5 5.5 0 0 1 11 0"/>',
+        star: '<path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.1-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z"/>',
         chev: '<path d="m6 9 6 6 6-6"/>',
         eyeoff: '<path d="M10.7 5.1a10.7 10.7 0 0 1 11.2 6.6 1 1 0 0 1 0 .7 10.8 10.8 0 0 1-1.4 2.5M14.1 14.2a3 3 0 0 1-4.3-4.3"/><path d="M17.5 17.5a10.8 10.8 0 0 1-15.4-5.2 1 1 0 0 1 0-.7 10.8 10.8 0 0 1 4.4-5.1M2 2l20 20"/>',
         power: '<path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/>',
@@ -725,8 +726,8 @@
             else if (st !== 'open') body.push(el('div', { className: 'hint', textContent: 'Нарисуй лоре своё лицо вместо картинки с civitai. Хранится зашифрованным, поэтому сначала пароль.' }), button(st === 'new' ? 'Придумать пароль' : 'Ввести пароль', settings));
             else {
                 const old = set ? set.parts : [], keys = shotKeys(), j = job(), run = j && live.includes(j);
-                if (old.length) body.push(el('div', { className: 'fshots' }, old.map((p, i) => shot(urlOf(p), i ? '' : 'главная', i ? 'Сделать главной' : 'Главная: её видно в списке', () => { if (i && !busy) store({ ...set, parts: [p, ...old.filter((x) => x !== p)] }); },
-                    icon('x', sure === i ? 'Нажми ещё раз, чтобы удалить' : 'Удалить это превью', () => { clearTimeout(sureT); if (busy) return; if (sure !== i) { sure = i; sureT = setTimeout(() => { sure = -1; draw(); }, 4000); draw(); return; } sure = -1; store({ ...set, parts: old.filter((x) => x !== p) }); }, 'mini fx' + (sure === i ? ' sure' : '')), i ? '' : 'main'))),
+                if (old.length) body.push(el('div', { className: 'fshots' }, old.map((p, i) => shot(urlOf(p), i ? '' : 'главная', 'Открыть на весь экран', () => photos(old.map(urlOf), i, l.name),
+                    [i > 0 && icon('star', 'Сделать главной: её видно в списке', () => { if (!busy) store({ ...set, parts: [p, ...old.filter((x) => x !== p)] }); }, 'mini fstar'), icon('x', sure === i ? 'Нажми ещё раз, чтобы удалить' : 'Удалить это превью', () => { clearTimeout(sureT); if (busy) return; if (sure !== i) { sure = i; sureT = setTimeout(() => { sure = -1; draw(); }, 4000); draw(); return; } sure = -1; store({ ...set, parts: old.filter((x) => x !== p) }); }, 'mini fx' + (sure === i ? ' sure' : ''))], i ? '' : 'main'))),
                     el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: !!set.adult, disabled: !!busy, on: { change: (e) => store({ ...set, adult: e.target.checked }) } }), 'Это 18+: размывать, когда включено размытие'));
                 if (keys.length || run) {
                     const on = keys.filter((k) => !D.off.has(k));
@@ -866,12 +867,12 @@
         $('back').hidden = !s || (!run && all.length < 2); $('back').textContent = run ? 'К превью' : 'К сетке';
         $('tiles').hidden = mode === 'grid' || !(all.length > 1 || run);
         $('tiles').title = $('tiles').ariaLabel = paneShut ? 'Показать плитку' : 'Спрятать плитку'; $('tiles').classList.toggle('on', !paneShut);
-        if (!s) { if ($('lb').open) $('lb').close(); return; }
+        if (!s) { if ($('lb').open && !album) $('lb').close(); return; }
         const i = all.indexOf(s), r = flow().find((x) => x.images.includes(s)), m = r.images.indexOf(s) + 1;
         $('prev').disabled = i <= 0; $('next').disabled = i >= all.length - 1;
         $('dl').href = src; $('dl').download = s.file;
         $('info').textContent = [r.images.length > 1 && `${m} из ${r.images.length}`, 'сид ' + s.seed, s.seconds + ' с', s.vae && s.vae !== 'qwen_image_vae.safetensors' && 'VAE ' + vaeName(s.vae).split(' · ')[0]].filter(Boolean).join(' · ');
-        if ($('lb').open) zoomShow();
+        if ($('lb').open && !album) zoomShow();
     }
     const step = (d) => { const all = pics(), n = all.indexOf(opened()); if (n >= 0 && all[n + d]) look(all[n + d].key); };
 
@@ -882,6 +883,7 @@
     const lora = (x, weight) => ({ model: x.model, version: x.version, name: x.title, vname: x.vname, img: x.img, words: x.words || [], paid: x.paid || '', weight, on: true, used: [] });
     const flat = (s) => String(s).toLowerCase().replace(/\+/g, 'p').replace(/[^a-z0-9]/g, '');
     window.SudcolHost = {
+        album: myShots,
         face: (model, img) => face(model, img, ''),                                // своё превью лоры вместо картинки с civitai
         base: '../sudcol/', label: 'В лоры', early: true, word: addWord, changed: async () => { await pull(); try { S = await call('refresh', {}); settle(); put('model'); } catch { /* покажет следующий опрос */ } }, blur, edited: () => { shelf.cols = []; shelf.items.clear(); },
         weight: (id, ver) => U.loras.find((l) => (ver ? l.version === ver : l.model === id))?.weight, has: (x) => !!inList(x)?.on,
@@ -1075,7 +1077,32 @@
         Z.x = x - (x - Z.x) * k / Z.k; Z.y = y - (y - Z.y) * k / Z.k; Z.k = k; zPut();
     }
     const zAll = () => { Z.k = zFit(); zPut(); }, zOne = (x = innerWidth / 2, y = innerHeight / 2) => zTo(x, y, 1 / devicePixelRatio);
+    let album = null;                                                              // свои превью лоры на весь экран: { list: [{ url, w, h, file }], at }
+    async function photos(urls, at, name) {
+        const file = (name.replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || 'lora').slice(0, 60);
+        const list = await Promise.all(urls.map(async (url, i) => { const im = new Image(); im.src = url; await im.decode(); return { url, w: im.naturalWidth, h: im.naturalHeight, file: `${file}_${i + 1}.jpg` }; }));
+        album = { list, at, name }; Z.key = ''; $('lb').showModal(); $('lb').focus(); zoomShow();
+    }
+    function myShots(model, name) {                                                // блок «Мои превью» для окна лоры в «Коллекциях»; пусто = не виден
+        const box = el('div', { className: 'myshots', hidden: true }), urls = []; let gone = false;
+        box.done = () => { gone = true; for (const u of urls) URL.revokeObjectURL(u); };
+        (async () => {
+            await Keep.ready;
+            const set = Keep.state() === 'open' ? await Keep.read(model) : null;
+            if (gone || !set || !set.parts.length) return;
+            urls.push(...set.parts.map((p) => Keep.url(p)));
+            box.append(el('h4', { textContent: 'Мои превью' }), el('div', {}, urls.map((u, i) => el('button', { type: 'button', title: 'Открыть на весь экран', ariaLabel: `Моё превью ${i + 1}, открыть на весь экран`, on: { click: () => photos(urls, i, name) } }, el('img', { src: u, alt: '', className: set.adult ? 'adult' : '' })))));
+            box.hidden = false;
+        })().catch((e) => { box.append(el('div', { className: 'hint', textContent: 'Мои превью не открылись: ' + e.message })); box.hidden = false; });
+        return box;
+    }
     function zoomShow() {
+        if (album) {
+            const a = album.list[album.at], im = $('lbimg');
+            $('lbinfo').textContent = [album.list.length > 1 && `${album.at + 1} из ${album.list.length}`, album.name].filter(Boolean).join(' · '); $('lbprev').disabled = !album.at; $('lbnext').disabled = album.at >= album.list.length - 1;
+            Object.assign(Z, { key: a.url, w: a.w, h: a.h }); im.width = a.w; im.height = a.h; im.style.backgroundImage = ''; im.src = a.url; $('lbdl').href = a.url; $('lbdl').download = a.file; zAll();
+            return;
+        }
         const s = opened(), im = $('lbimg');
         $('lbinfo').textContent = $('info').textContent; $('lbprev').disabled = $('prev').disabled; $('lbnext').disabled = $('next').disabled;
         if (Z.key === s.key) return;
@@ -1086,10 +1113,11 @@
     }
     function zoom() {
         const lb = $('lb'), touch = new Map(); let from = null, moved = false;
-        const start = () => { if (!opened()) return; Z.key = ''; lb.showModal(); lb.focus(); zoomShow(); };
+        const flip = (d) => { if (!album) step(d); else if (album.list[album.at + d]) { album.at += d; zoomShow(); } };
+        const start = () => { if (!opened()) return; album = null; Z.key = ''; lb.showModal(); lb.focus(); zoomShow(); };
         $('img').onclick = $('full').onclick = start; $('full').innerHTML = svg('full');
         $('lbx').innerHTML = svg('x'); $('lbdl').innerHTML = svg('down'); $('lbprev').innerHTML = svg('left'); $('lbnext').innerHTML = svg('right');
-        $('lbx').onclick = () => lb.close(); $('lbfit').onclick = zAll; $('lbone').onclick = () => zOne(); $('lbprev').onclick = () => step(-1); $('lbnext').onclick = () => step(1);
+        $('lbx').onclick = () => lb.close(); $('lbfit').onclick = zAll; $('lbone').onclick = () => zOne(); $('lbprev').onclick = () => flip(-1); $('lbnext').onclick = () => flip(1);
         addEventListener('resize', () => { if (lb.open) { if (lb.classList.contains('zoomed')) zPut(); else zAll(); } });
         lb.addEventListener('wheel', (e) => { e.preventDefault(); const d = e.deltaY * (e.deltaMode === 1 ? 33 : 1) * (e.ctrlKey ? 5 : 1); zTo(e.clientX, e.clientY, Z.k * Math.exp(-Math.max(-120, Math.min(120, d)) * 0.0017)); }, { passive: false });
         const mid = () => { const [a, b] = [...touch.values()]; return b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) } : { x: a.x, y: a.y, d: 0 }; };
@@ -1107,13 +1135,13 @@
         const end = (e) => {
             if (!touch.delete(e.pointerId) || touch.size) return;
             const d = e.clientX - from.x;
-            if (e.type === 'pointerup' && from.swipe && Math.abs(d) > 60 && Math.abs(d) > Math.abs(e.clientY - from.y)) step(d < 0 ? 1 : -1);
+            if (e.type === 'pointerup' && from.swipe && Math.abs(d) > 60 && Math.abs(d) > Math.abs(e.clientY - from.y)) flip(d < 0 ? 1 : -1);
         };
         lb.addEventListener('pointerup', end); lb.addEventListener('pointercancel', end);
-        lb.addEventListener('close', () => touch.clear());
+        lb.addEventListener('close', () => { touch.clear(); album = null; });
         lb.addEventListener('dblclick', (e) => { if (e.target.closest('button, a')) return; if (zoomed()) zAll(); else if (zFit() * devicePixelRatio < 0.95) zOne(e.clientX, e.clientY); else zTo(e.clientX, e.clientY, Z.k * 2.5); });
         lb.addEventListener('keydown', (e) => {
-            const f = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), 0: zAll, 1: () => zOne(), '+': () => zTo(innerWidth / 2, innerHeight / 2, Z.k * 1.25), '=': () => zTo(innerWidth / 2, innerHeight / 2, Z.k * 1.25), '-': () => zTo(innerWidth / 2, innerHeight / 2, Z.k / 1.25) }[e.key];
+            const f = { ArrowLeft: () => flip(-1), ArrowRight: () => flip(1), 0: zAll, 1: () => zOne(), '+': () => zTo(innerWidth / 2, innerHeight / 2, Z.k * 1.25), '=': () => zTo(innerWidth / 2, innerHeight / 2, Z.k * 1.25), '-': () => zTo(innerWidth / 2, innerHeight / 2, Z.k / 1.25) }[e.key];
             if (f && !e.ctrlKey && !e.metaKey) { e.preventDefault(); f(); }
         });
     }

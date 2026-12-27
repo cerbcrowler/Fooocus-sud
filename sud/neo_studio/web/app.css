@@ -320,13 +320,18 @@ input[type=search], input[type=text] { flex: 1; min-width: 160px; background: va
 img.mine { object-position: 50% 22%; }
 .faces:empty { display: none; }
 .fshots { display: flex; gap: 8px; flex-wrap: wrap; }
-.fs { position: relative; width: 116px; flex: none; }
+.fs { position: relative; flex: 0 1 calc((100% - 16px) / 3); min-width: 100px; max-width: 220px; }
 .fp { display: block; width: 100%; padding: 0; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--line); contain: paint; }
 .fp img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; object-position: 50% 22%; }
 .fs.main .fp { border-color: var(--yel); }
 .fs.off { opacity: .45; }
 .ftag { position: absolute; left: 6px; bottom: 6px; padding: 1px 7px; border-radius: 6px; font-size: 11.5px; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--yel); pointer-events: none; }
 .fx { position: absolute; top: 5px; right: 5px; background: color-mix(in srgb, var(--panel) 88%, transparent); }
+.fstar { position: absolute; top: 5px; left: 5px; background: color-mix(in srgb, var(--panel) 88%, transparent); }
+.myshots h4 { margin-top: 0 !important; }
+.myshots > div:not(.hint) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+#sudcol .myshots button { width: 100%; height: auto; padding: 0; border: 0; border-radius: 10px; overflow: hidden; contain: paint; cursor: zoom-in; }
+#sudcol .myshots img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; margin: 0; }
 .fx.sure { color: var(--red); outline: 2px solid var(--red); }
 .hid { display: none; }
 .go1 { border-color: var(--yel); }

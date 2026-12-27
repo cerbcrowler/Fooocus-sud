@@ -366,6 +366,7 @@
     const icon = (i, t, fn, cls) => el('button', { type: 'button', className: cls || '', title: t, ariaLabel: t, innerHTML: ICON[i], on: { click: fn } });
     function details(key) {
         const e = cards.get(key), { m } = e, foot = el('div', { className: 'sc-foot' });
+        const mine = m.kind === 'lora' && H.album && H.album(m.id, m.name);         // в /sud: все свои превью этой лоры
         const top = el('div', { className: 'sc-ihead' }), facts = el('div', { className: 'sc-facts' }), about = el('div', { className: 'sc-about' }), gal = el('div', { className: 'sc-gal' }), more = el('div', { className: 'sc-more' });
         const G = { all: false, sort: '', who: '', prompts: false, items: [], next: '', turn: 0 };
         let inf = null;
@@ -376,9 +377,9 @@
             opt('Порядок', [['', 'Популярные'], ['new', 'Новые']], '', (v) => { G.sort = v; load(); }),
             el('label', { className: 'sc-check' }, el('input', { type: 'checkbox', on: { change: (x) => { G.prompts = x.target.checked; load(); } } }), 'С промптом'));
         const d = dialog(m.name, icon('x', 'Закрыть', () => d.close(), 'sc-x'), el('div', { className: 'sc-cols' },
-            el('div', { className: 'sc-l' }, top, foot, facts, about), el('div', { className: 'sc-r' }, el('h4', { textContent: 'Галерея' }), bar, gal, more)));
+            el('div', { className: 'sc-l' }, mine, top, foot, facts, about), el('div', { className: 'sc-r' }, el('h4', { textContent: 'Галерея' }), bar, gal, more)));
         d.classList.add('wide'); resizable(d);
-        d.addEventListener('close', () => { win = null; paint(); });
+        d.addEventListener('close', () => { win = null; if (mine) mine.done(); paint(); });
         win = { key, foot, d };
 
         function head2() {
