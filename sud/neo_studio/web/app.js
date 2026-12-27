@@ -122,7 +122,7 @@
             });
             return card('model', 'Модель', [icon('plus', 'Чекпоинты из моих папок', () => picker('ckpt')), re],
                 S.models.length ? field('Чекпоинт', choose(U, 'model', S.models, short)) : el('div', { className: 'hint', textContent: 'Моделей пока нет. Нажми плюсик и скачай чекпоинт из своих папок.' }), loadBox,
-                field('Текстовый энкодер', choose(U, 'te', S.te, short)), S.vae.length > 1 && field('VAE', choose(U, 'vae', S.vae, short)));
+                field('Текстовый энкодер', choose(U, 'te', S.te, (n) => short(n) + (S.far[n] ? ` · скачается, ${size(S.far[n])}` : ''))), S.vae.length > 1 && field('VAE', choose(U, 'vae', S.vae, short)));
         },
         loras() {
             rows.clear();
@@ -186,6 +186,7 @@
     function negative() { $('neg').hidden = U.cfg <= 1; }                          // при CFG 1 негатив не работает
     function settle() {                                                           // сохранённый выбор мог пропасть вместе с прошлым подом
         const ok = (o, key, list, d) => { if (!list.includes(o[key])) o[key] = list.includes(d) ? d : list[0] || ''; };
+        if (!mem.get('te2', false)) { U.te = ''; mem.set('te2', true); }             // 27.12: основным стал Heretic, раньше сам собой запоминался штатный
         ok(U, 'model', S.models, S.current.model); ok(U, 'te', S.te, S.current.te); ok(U, 'vae', S.vae, S.current.vae);
         ok(U, 'sampler', S.samplers, 'Euler'); ok(U, 'scheduler', S.schedulers, 'Beta'); ok(U.hr, 'upscaler', S.upscalers, 'Lanczos');
         if (U.hr.sampler) ok(U.hr, 'sampler', ['', ...S.samplers], ''); if (U.hr.scheduler) ok(U.hr, 'scheduler', ['', ...S.schedulers], '');
@@ -768,6 +769,7 @@
             $('bar').style.width = r.percent + '%';
             $('ptext').textContent = [r.count > 1 && `${Math.min(r.n + 1, r.count)} из ${r.count}`, r.title].filter(Boolean).join(' · ');
             if (r.done) {
+                if (S.far[U.te]) call('state').then((d) => { S = d; settle(); put('model'); }, () => {});      // энкодер мог докачаться
                 if (r.error || r.warn) oops(r.error ? 'Не получилось: ' + r.error : 'Нарисовал, но ' + r.warn);
                 live.shift(); buttons();
                 if (t.images.length) runs.unshift(t);

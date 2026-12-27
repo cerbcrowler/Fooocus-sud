@@ -5,6 +5,7 @@ SUD_DEMO=1 (тренажёр без видеокарты): модели и ка�
 import base64
 import contextlib
 import datetime
+import hashlib
 import io
 import os
 import queue
@@ -32,8 +33,13 @@ SAME = "Use same choices"
 SEED_MAX = 2**32 - 1
 
 DEMO_MODELS = ["krea2_turbo_int8_convrot.safetensors", "lustify-v10-krea-turbo-int8_convrot.safetensors", "krea2_raw_int8_convrot.safetensors"]
-DEMO_TE = ["Qwen3-VL-4B-Heretic-int-quality.safetensors", "qwen3vl_4b_int8_convrot.safetensors"]
+DEMO_TE = ["Qwen3-VL-4B-Heretic-int-quality.safetensors"]
 DEMO_VAE = ["qwen_image_vae.safetensors"]
+
+# Штатный энкодер Krea 2: при старте пода не ставится, докачиваем, когда с ним решили рисовать
+STOCK_TE = "qwen3vl_4b_int8_convrot.safetensors"
+STOCK_URL = f"https://huggingface.co/Comfy-Org/Krea-2/resolve/588feaf955b08b9ac4723eeb751752ab045dba71/text_encoders/{STOCK_TE}"
+STOCK_SIZE, STOCK_SHA = 4858559240, "32de113cbf8282b02cbff0794b637b9d6676da09314a1db5a30bcea9bf4ee01c"
 
 
 class Bad(ValueError):
@@ -104,7 +110,7 @@ def usage():
 def modules_of():
     """Энкодеры и VAE у Neo лежат в одном списке; различаем по папке."""
     if DEMO:
-        return DEMO_TE, DEMO_VAE
+        return list(DEMO_TE), DEMO_VAE
     from modules_forge import main_entry
     te, vae = [], []
     for name, path in main_entry.module_list.items():
@@ -180,12 +186,14 @@ def round_of():
 
 def view():
     te, vae = modules_of()
+    far = {} if STOCK_TE in te else {STOCK_TE: round(STOCK_SIZE / 1048576)}      # ещё не на диске, но выбрать можно
+    te += list(far)
     models = models_of()
     now = [os.path.basename(str(m)) for m in getattr(shared.opts, "forge_additional_modules", None) or []]
     cur = re.sub(r"\s*\[[0-9a-f]+\]$", "", str(getattr(shared.opts, "sd_model_checkpoint", "") or ""))
     with lock:
         live = [t["id"] for t in tasks.values() if not t["done"]]
-    return {"demo": DEMO, "models": models, "te": te, "vae": vae,
+    return {"demo": DEMO, "models": models, "te": te, "far": far, "vae": vae,
             "current": {"model": cur if cur in models else next((m for m in models if os.path.basename(m) == os.path.basename(cur)), models[0] if models else ""),
                         "te": next((m for m in now if m in te), te[0] if te else ""), "vae": next((m for m in now if m in vae), vae[0] if vae else "")},
             "samplers": sd_samplers.visible_sampler_names(), "schedulers": [s.label for s in sd_schedulers.schedulers],
@@ -288,6 +296,53 @@ def bring(t, loras):
     return tags
 
 
+def bring_te(t, name):
+    """Штатный энкодер выбран, а на диске его нет: качаем. False = нажали «Стоп»."""
+    if name != STOCK_TE or name in modules_of()[0]:
+        return True
+    def say(got):
+        t["title"] = f"Качаю штатный энкодер: {100 * got // STOCK_SIZE}%"
+    if DEMO:                                  # тренажёр: понарошку
+        for n in range(1, 21):
+            if t["stop"]:
+                return False
+            say(STOCK_SIZE * n // 20)
+            time.sleep(0.3)
+        DEMO_TE.append(name)
+        return True
+    import requests
+    from modules import paths
+    from modules_forge import main_entry
+    d = os.path.join(paths.models_path, "text_encoder")
+    os.makedirs(d, exist_ok=True)
+    if shutil.disk_usage(d).free < STOCK_SIZE + 2 * 1024 ** 3:
+        raise Bad("для штатного энкодера нужно 7 ГБ на диске: удали лишний чекпоинт или выбери другой энкодер")
+    tmp, sha, got = os.path.join(d, ".stock.part"), hashlib.sha256(), 0
+    try:
+        with requests.get(STOCK_URL, stream=True, timeout=(20, 60)) as r:
+            r.raise_for_status()
+            with open(tmp, "wb") as w:
+                for chunk in r.iter_content(1 << 22):
+                    if t["stop"]:
+                        return False
+                    w.write(chunk)
+                    sha.update(chunk)
+                    got += len(chunk)
+                    say(got)
+        if sha.hexdigest() != STOCK_SHA:
+            raise Bad("штатный энкодер скачался с ошибкой, попробуй ещё раз")
+        os.replace(tmp, os.path.join(d, name))
+    except requests.RequestException:
+        raise Bad("штатный энкодер не скачался: связь оборвалась. Попробуй ещё раз или выбери другой") from None
+    except OSError as e:
+        raise Bad(f"штатный энкодер не записался на диск: {e.strerror}") from None
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+    main_entry.refresh_models()
+    return True
+
+
 # ───── очередь ─────
 lock = threading.Lock()
 tasks: dict[str, dict] = {}
@@ -361,7 +416,7 @@ def run(t):
     global saved
     req, what, seeds, count, loras = t["job"]
     tags = bring(t, loras)
-    if tags is None:
+    if tags is None or not bring_te(t, what["modules"][0]):
         return
     if tags:
         req = {**req, "prompt": req["prompt"] + " " + "".join(f"<lora:{stem}:{x['weight']:g}>" for stem, x in tags)}

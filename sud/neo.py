@@ -4,8 +4,8 @@
 
     SUD_PROG_TOKEN    секретный путь информатора: GET :7866/<токен>/status | /log | /gpu
     VPS_SSH_KEY_B64   ключ туннеля на VPS (урезанный: только туннель, без шелла)
-    CIVITAI_TOKEN     ключ civitai для вкладки «CivitAI Browser Neo» — необязательно (без него часть моделей не скачать)
-    SUD_MODEL         модель вместо стандартной (ссылка HF на .safetensors) — необязательно
+    CIVITAI_TOKEN     ключ civitai: им же качается стартовый Lustify (без ключа стартуем с оригинальной Krea 2)
+    SUD_MODEL         модель вместо стартовой (ссылка HF на .safetensors) — необязательно
 
 Google Drive здесь НЕ используется: ни LoRA, ни настройки (это проба «как есть»).
 Neo слушает только 127.0.0.1 → туннель → colab.period.pp.ua (вход по паролю стоит на VPS).
@@ -14,6 +14,7 @@ Neo слушает только 127.0.0.1 → туннель → colab.period.pp
 """
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -39,13 +40,17 @@ PORT = 7865
 PRESET = "Krea-2-Turbo"   # имя встроенного пресета Neo (presets/builtin.json)
 
 HF = "Comfy-Org/Krea-2"
-MODEL = (HF, "diffusion_models/krea2_turbo_int8_convrot.safetensors")
-ENCODER = (HF, "text_encoders/qwen3vl_4b_int8_convrot.safetensors")
 VAE = (HF, "vae/qwen_image_vae.safetensors")
-# Второй энкодер на выбор (Heretic, без отказов) — выбирается в Neo в поле «VAE / Text Encoder», основной остаётся родной.
-# Репозиторий чужой и новый, поэтому версия закреплена.
-EXTRA_ENCODER = ("NekoPatsu/Qwen3-VL-4B-TextEncoder", "Qwen3-VL-4B-Heretic-int-quality.safetensors",
-                 "5203114cd3d773b150b20cd8ab86d7ea63b6e687")
+# Стартовая модель — Lustify с civitai (решение sudden 27.12). Поля как у «Моих коллекций»: файл ложится к ним же, и они его узнают.
+START = {"model": 573152, "version": 3112728, "file_id": 2996235, "file": "lustify-v10-krea-turbo-int8_convrot.safetensors",
+         "title": "LUSTIFY! [NSFW checkpoint]", "vname": "v10 (Krea 2)", "words": [],
+         "img": {"url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/11d3d190-d034-47fd-b9c5-723e0d8f16d9/width=450/136295809.jpeg", "adult": False}}
+START_SHA = "0505412ed2ac568286c4bf43f8ace93f9f5a6dd7a607f47f1912a68767e6900d"
+MODEL = (HF, "diffusion_models/krea2_turbo_int8_convrot.safetensors")   # запасная: civitai не отдал Lustify
+# Энкодер — Heretic (репозиторий чужой, поэтому версия закреплена). Штатный докачает /sud, если его выбрать; здесь он запасной.
+ENCODER = ("NekoPatsu/Qwen3-VL-4B-TextEncoder", "Qwen3-VL-4B-Heretic-int-quality.safetensors",
+           "5203114cd3d773b150b20cd8ab86d7ea63b6e687")
+SPARE_ENCODER = (HF, "text_encoders/qwen3vl_4b_int8_convrot.safetensors")
 
 # Вкладка civitai: поиск и скачивание LoRA/чекпоинтов в работающий Neo. Чужой код → версия закреплена.
 CIVITAI_REPO, CIVITAI_SHA = "https://github.com/eduardoabreu81/sd-civitai-browser-neo", "9c2b430190bd9aad368dcd7c6d9573efd1421262"
@@ -128,24 +133,78 @@ def fetch(repo, path, folder, revision=None):
 NEO_MODELS = "/workspace/models"   # отдельно от Neo: качаем, пока он ещё клонируется
 
 
-def fetch_extra():
-    """Необязательный файл: не скачался — рисуем с родным энкодером, запуск не срываем."""
-    repo, path, rev = EXTRA_ENCODER
+def fetch_start(slow=15, grace=90):
+    """Стартовый чекпоинт с civitai. Медленнее slow МБ/с после grace секунд — бросаем: под тикает, запасной с HF быстрее."""
+    d = f"{NEO_MODELS}/Stable-diffusion/civitai"
+    dest = f"{d}/{START['file']}"
+    stem = os.path.splitext(dest)[0]
+    if os.path.exists(dest):
+        return dest
+    if not os.environ.get("CIVITAI_TOKEN"):
+        raise RuntimeError("нет ключа civitai")
+    os.makedirs(d, exist_ok=True)
+    tmp = f"{d}/.start.part"
+    req = urllib.request.Request(f"https://civitai.red/api/download/models/{START['version']}?fileId={START['file_id']}",
+                                 headers={"User-Agent": "Mozilla/5.0 (sudden)"})
+    req.add_unredirected_header("Authorization", "Bearer " + os.environ["CIVITAI_TOKEN"])   # хранилищу ключ не отдаём
+    sha, t, got = hashlib.sha256(), time.time(), 0
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as w:
+            while chunk := r.read(1 << 22):
+                w.write(chunk)
+                sha.update(chunk)
+                got += len(chunk)
+                spent = time.time() - t
+                if spent > grace and got / spent < slow * 1e6:
+                    raise RuntimeError(f"слишком медленно, {got / spent / 1e6:.0f} МБ/с")
+        if sha.hexdigest() != START_SHA:
+            raise RuntimeError("файл пришёл не тот или битый")
+        os.replace(tmp, dest)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    with open(stem + ".json", "w", encoding="utf-8") as f:
+        json.dump({"activation text": "", "description": START["title"], "sud": START}, f, ensure_ascii=False)
+    try:
+        pic = urllib.request.Request(START["img"]["url"], headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(pic, timeout=15) as r:
+            body = r.read()
+        with open(stem + ".preview.jpg", "wb") as f:
+            f.write(body)
+    except OSError:
+        pass   # без картинки обойдёмся
+    return dest
+
+
+def fetch_model(url):
+    if url:
+        return fetch(*parse_model(url), "Stable-diffusion")
+    for n in (1, 2):
+        try:
+            return fetch_start()
+        except Exception as e:
+            print(f"⚠️ Lustify не скачался ({n}): {type(e).__name__}: {str(e)[:200]}", flush=True)
+            if isinstance(e, RuntimeError):   # нет ключа, медленно, не тот файл — повтор не поможет
+                break
+    print("↪️ стартуем с оригинальной Krea 2", flush=True)
+    return fetch(*MODEL, "Stable-diffusion")
+
+
+def fetch_encoder():
+    repo, path, rev = ENCODER
     try:
         return fetch(repo, path, "text_encoder", rev)
     except Exception as e:
-        print(f"⚠️ второй энкодер не скачался: {type(e).__name__}: {str(e)[:200]}", flush=True)
-        return None
+        print(f"⚠️ энкодер Heretic не скачался, беру штатный: {type(e).__name__}: {str(e)[:200]}", flush=True)
+        return fetch(*SPARE_ENCODER, "text_encoder")
 
 
 def download(url):
     t = time.time()
-    jobs = [(*(parse_model(url) if url else MODEL), "Stable-diffusion"), (*ENCODER, "text_encoder"), (*VAE, "VAE")]
-    with ThreadPoolExecutor(4) as ex:
-        extra = ex.submit(fetch_extra)
-        files = list(ex.map(lambda j: fetch(*j), jobs))
-        extra = extra.result()
-    gb = sum(os.path.getsize(f) for f in files + ([extra] if extra else [])) / 1e9
+    with ThreadPoolExecutor(3) as ex:
+        jobs = [ex.submit(fetch_model, url), ex.submit(fetch_encoder), ex.submit(fetch, *VAE, "VAE")]
+        files = [j.result() for j in jobs]
+    gb = sum(os.path.getsize(f) for f in files) / 1e9
     state["download_s"] = round(time.time() - t)
     print(f"⬇️ модели: {gb:.1f} ГБ за {state['download_s']} с", flush=True)
     return files
@@ -222,7 +281,7 @@ def write_config(model, encoder, vae):
         m = re.search(r"^\s*VERSION_UID\b[^=]*=\s*(.+?)\s*(?:#.*)?$", f.read(), re.M)
     if m:
         cfg["VERSION_UID"] = ast.literal_eval(m.group(1))
-    name, modules = os.path.basename(model), sorted([encoder, vae])
+    name, modules = os.path.relpath(model, f"{NEO_MODELS}/Stable-diffusion"), sorted([encoder, vae])   # у Neo имя с подпапкой
     cfg.update(sd_model_checkpoint=name, forge_additional_modules=modules, forge_preset=PRESET,
                forge_preset_models={PRESET: {"checkpoint": name, "modules": modules}})
     cfg["use_aria2"] = False
