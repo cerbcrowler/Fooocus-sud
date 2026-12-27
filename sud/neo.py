@@ -40,7 +40,10 @@ PORT = 7865
 PRESET = "Krea-2-Turbo"   # имя встроенного пресета Neo (presets/builtin.json)
 
 HF = "Comfy-Org/Krea-2"
-VAE = (HF, "vae/qwen_image_vae.safetensors")
+VAE = (HF, "vae/qwen_image_vae.safetensors")   # штатный: лежит рядом про запас и для сравнения
+# Основной VAE — «HDR · сочнее» с civitai 2718533, BF16 (решение sudden 27.12)
+HDR_VAE = ("https://civitai.red/api/download/models/3054865", "qwen_image_hdr_vae-BF16.safetensors",
+           "d51d07f00746cc50c487144703fdc75973b79b3dca16b8be530fe11833dbbc45")
 # Стартовая модель — Lustify с civitai (решение sudden 27.12). Поля как у «Моих коллекций»: файл ложится к ним же, и они его узнают.
 START = {"model": 573152, "version": 3112728, "file_id": 2996235, "file": "lustify-v10-krea-turbo-int8_convrot.safetensors",
          "title": "LUSTIFY! [NSFW checkpoint]", "vname": "v10 (Krea 2)", "words": [],
@@ -131,19 +134,13 @@ def fetch(repo, path, folder, revision=None):
 NEO_MODELS = "/workspace/models"   # отдельно от Neo: качаем, пока он ещё клонируется
 
 
-def fetch_start(slow=15, grace=90):
-    """Стартовый чекпоинт с civitai. Медленнее slow МБ/с после grace секунд — бросаем: под тикает, запасной с HF быстрее."""
-    d = f"{NEO_MODELS}/Stable-diffusion/civitai"
-    dest = f"{d}/{START['file']}"
-    stem = os.path.splitext(dest)[0]
-    if os.path.exists(dest):
-        return dest
+def civitai_get(url, dest, want, slow=15, grace=90):
+    """Файл с civitai со сверкой. Медленнее slow МБ/с после grace секунд — бросаем: под тикает, запасной с HF быстрее."""
     if not os.environ.get("CIVITAI_TOKEN"):
         raise RuntimeError("нет ключа civitai")
-    os.makedirs(d, exist_ok=True)
-    tmp = f"{d}/.start.part"
-    req = urllib.request.Request(f"https://civitai.red/api/download/models/{START['version']}?fileId={START['file_id']}",
-                                 headers={"User-Agent": "Mozilla/5.0 (sudden)"})
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    tmp = os.path.join(os.path.dirname(dest), ".start.part")
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (sudden)"})
     req.add_unredirected_header("Authorization", "Bearer " + os.environ["CIVITAI_TOKEN"])   # хранилищу ключ не отдаём
     sha, t, got = hashlib.sha256(), time.time(), 0
     try:
@@ -155,12 +152,38 @@ def fetch_start(slow=15, grace=90):
                 spent = time.time() - t
                 if spent > grace and got / spent < slow * 1e6:
                     raise RuntimeError(f"слишком медленно, {got / spent / 1e6:.0f} МБ/с")
-        if sha.hexdigest() != START_SHA:
+        if sha.hexdigest() != want:
             raise RuntimeError("файл пришёл не тот или битый")
         os.replace(tmp, dest)
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
+
+
+def fetch_vae():
+    """HDR с civitai; не отдали — стартуем со штатным, /sud докачает HDR, если его выбрать."""
+    url, name, want = HDR_VAE
+    dest = f"{NEO_MODELS}/VAE/{name}"
+    for n in (1, 2):
+        try:
+            if not os.path.exists(dest):
+                civitai_get(url, dest, want, slow=2, grace=30)
+            return dest
+        except Exception as e:
+            print(f"⚠️ VAE HDR не скачался ({n}): {type(e).__name__}: {str(e)[:200]}", flush=True)
+            if isinstance(e, RuntimeError):
+                break
+    return None
+
+
+def fetch_start():
+    """Стартовый чекпоинт с civitai."""
+    d = f"{NEO_MODELS}/Stable-diffusion/civitai"
+    dest = f"{d}/{START['file']}"
+    stem = os.path.splitext(dest)[0]
+    if os.path.exists(dest):
+        return dest
+    civitai_get(f"https://civitai.red/api/download/models/{START['version']}?fileId={START['file_id']}", dest, START_SHA)
     with open(stem + ".json", "w", encoding="utf-8") as f:
         json.dump({"activation text": "", "description": START["title"], "sud": START}, f, ensure_ascii=False)
     try:
@@ -190,9 +213,10 @@ def fetch_model(url):
 
 def download(url):
     t = time.time()
-    with ThreadPoolExecutor(3) as ex:
-        jobs = [ex.submit(fetch_model, url), ex.submit(fetch, *ENCODER, "text_encoder"), ex.submit(fetch, *VAE, "VAE")]
-        files = [j.result() for j in jobs]
+    with ThreadPoolExecutor(4) as ex:
+        jobs = [ex.submit(fetch_model, url), ex.submit(fetch, *ENCODER, "text_encoder"), ex.submit(fetch, *VAE, "VAE"), ex.submit(fetch_vae)]
+        model, encoder, stock, hdr = [j.result() for j in jobs]
+    files = [model, encoder, hdr or stock]
     gb = sum(os.path.getsize(f) for f in files) / 1e9
     state["download_s"] = round(time.time() - t)
     print(f"⬇️ модели: {gb:.1f} ГБ за {state['download_s']} с", flush=True)

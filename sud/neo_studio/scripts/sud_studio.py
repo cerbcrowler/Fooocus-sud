@@ -34,7 +34,8 @@ SEED_MAX = 2**32 - 1
 
 DEMO_MODELS = ["krea2_turbo_int8_convrot.safetensors", "lustify-v10-krea-turbo-int8_convrot.safetensors", "krea2_raw_int8_convrot.safetensors"]
 DEMO_TE = ["qwen3vl_4b_int8_convrot.safetensors"]
-DEMO_VAE = ["qwen_image_vae.safetensors"]
+DEMO_VAE = ["qwen_image_vae.safetensors", "qwen_image_hdr_vae-BF16.safetensors"]
+BASE_VAE = "qwen_image_hdr_vae-BF16.safetensors"      # основной, если в настройках Neo ничего не выбрано
 
 # При старте пода не ставятся, докачиваем, когда с ними решили рисовать: имя файла → папка, что это, адрес, размер, sha256
 LATER = {
@@ -206,7 +207,7 @@ def view():
         live = [t["id"] for t in tasks.values() if not t["done"]]
     return {"demo": DEMO, "models": models, "te": te, "far": far, "vae": vae,
             "current": {"model": cur if cur in models else next((m for m in models if os.path.basename(m) == os.path.basename(cur)), models[0] if models else ""),
-                        "te": next((m for m in now if m in te), te[0] if te else ""), "vae": next((m for m in now if m in vae), vae[0] if vae else "")},
+                        "te": next((m for m in now if m in te), te[0] if te else ""), "vae": next((m for m in [*now, BASE_VAE] if m in vae), vae[0] if vae else "")},
             "samplers": sd_samplers.visible_sampler_names(), "schedulers": [s.label for s in sd_schedulers.schedulers],
             "upscalers": [*shared.latent_upscale_modes, *[x.name for x in shared.sd_upscalers if x.name != "None"]], "live": live, "round": round_of()}
 

@@ -275,8 +275,10 @@
         const f = () => { const x = v(); return x && (x.files.find((y) => y.id === S.pick[key]?.f) || x.files[0]); };
         function draw() {
             const cv = v(), cf = f();
-            const pic = el('div', { className: 'sc-pic' + (cv?.img?.adult ? ' adult' : '') });
-            if (cv?.img) pic.append(el('img', { src: cv.img.url, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', on: { error: (e) => e.target.remove() } }));
+            const own = m.kind === 'lora' && H.face;                               // в /sud: своё превью, если есть; размытие у него своё
+            const pic = el('div', { className: 'sc-pic' + (!own && cv?.img?.adult ? ' adult' : '') });
+            if (own) pic.append(own(m.id, cv?.img));
+            else if (cv?.img) pic.append(el('img', { src: cv.img.url, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', on: { error: (e) => e.target.remove() } }));
             if (cv?.paid) pic.append(el('span', { className: 'sc-paid', textContent: cv.paid }));
             pic.append(el('button', { type: 'button', className: 'sc-open', title: 'Подробности и галерея', ariaLabel: 'Подробности: ' + m.name, on: { click: () => details(key) } }));
             pic.append(el('span', { className: 'sc-kind', textContent: m.kind === 'ckpt' ? 'чекпоинт' : m.type || '?' }));

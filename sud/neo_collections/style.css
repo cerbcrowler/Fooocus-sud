@@ -19,7 +19,7 @@
 #sudcol .sc-card.have { border-color: var(--c-br); }
 #sudcol .sc-pic { position: relative; aspect-ratio: 4 / 5; background: var(--c-2); overflow: hidden; }
 #sudcol .sc-pic img { width: 100%; height: 100%; object-fit: cover; margin: 0; }
-#sudcol.sc-blur .sc-pic.adult img { filter: blur(28px); transform: scale(1.15); }
+#sudcol.sc-blur .sc-pic.adult img, #sudcol.sc-blur .sc-pic img.adult { filter: blur(28px); transform: scale(1.15); }
 #sudcol .sc-kind { position: absolute; left: 8px; top: 8px; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: rgb(40 40 40 / .8); color: #ebdbb2; }
 #sudcol .sc-paid { position: absolute; right: 8px; top: 8px; z-index: 1; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: var(--s-warn, #fe8019); color: var(--s-bg, #fff); }
 #sudcol .sc-body { display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 0; flex: 1; min-width: 0; }
