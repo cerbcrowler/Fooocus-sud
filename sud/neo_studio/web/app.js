@@ -197,7 +197,7 @@
     function negative() { $('neg').hidden = U.cfg <= 1; }                          // при CFG 1 негатив не работает
     function settle() {                                                           // сохранённый выбор мог пропасть вместе с прошлым подом
         const ok = (o, key, list, d) => { if (!list.includes(o[key])) o[key] = list.includes(d) ? d : list[0] || ''; };
-        if (!mem.get('te2', false)) { U.te = ''; mem.set('te2', true); }             // 27.12: основным стал Heretic, раньше сам собой запоминался штатный
+        if (!mem.get('te3', false)) { U.te = ''; mem.set('te3', true); }             // 27.12: основным снова стал штатный, запомненный Heretic один раз сбрасываем
         ok(U, 'model', S.models, S.current.model); ok(U, 'te', S.te, S.current.te); ok(U, 'vae', S.vae, S.current.vae);
         ok(U, 'sampler', S.samplers, 'Euler'); ok(U, 'scheduler', S.schedulers, 'Beta'); ok(U.hr, 'upscaler', S.upscalers, 'Lanczos');
         if (U.hr.sampler) ok(U.hr, 'sampler', ['', ...S.samplers], ''); if (U.hr.scheduler) ok(U.hr, 'scheduler', ['', ...S.schedulers], '');

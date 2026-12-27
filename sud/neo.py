@@ -47,10 +47,8 @@ START = {"model": 573152, "version": 3112728, "file_id": 2996235, "file": "lusti
          "img": {"url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/11d3d190-d034-47fd-b9c5-723e0d8f16d9/width=450/136295809.jpeg", "adult": False}}
 START_SHA = "0505412ed2ac568286c4bf43f8ace93f9f5a6dd7a607f47f1912a68767e6900d"
 MODEL = (HF, "diffusion_models/krea2_turbo_int8_convrot.safetensors")   # запасная: civitai не отдал Lustify
-# Энкодер — Heretic (репозиторий чужой, поэтому версия закреплена). Штатный докачает /sud, если его выбрать; здесь он запасной.
-ENCODER = ("NekoPatsu/Qwen3-VL-4B-TextEncoder", "Qwen3-VL-4B-Heretic-int-quality.safetensors",
-           "5203114cd3d773b150b20cd8ab86d7ea63b6e687")
-SPARE_ENCODER = (HF, "text_encoders/qwen3vl_4b_int8_convrot.safetensors")
+# Энкодер — штатный (решение sudden 27.12). Heretic докачает /sud, если его выбрать.
+ENCODER = (HF, "text_encoders/qwen3vl_4b_int8_convrot.safetensors")
 
 # Вкладка civitai: поиск и скачивание LoRA/чекпоинтов в работающий Neo. Чужой код → версия закреплена.
 CIVITAI_REPO, CIVITAI_SHA = "https://github.com/eduardoabreu81/sd-civitai-browser-neo", "9c2b430190bd9aad368dcd7c6d9573efd1421262"
@@ -190,19 +188,10 @@ def fetch_model(url):
     return fetch(*MODEL, "Stable-diffusion")
 
 
-def fetch_encoder():
-    repo, path, rev = ENCODER
-    try:
-        return fetch(repo, path, "text_encoder", rev)
-    except Exception as e:
-        print(f"⚠️ энкодер Heretic не скачался, беру штатный: {type(e).__name__}: {str(e)[:200]}", flush=True)
-        return fetch(*SPARE_ENCODER, "text_encoder")
-
-
 def download(url):
     t = time.time()
     with ThreadPoolExecutor(3) as ex:
-        jobs = [ex.submit(fetch_model, url), ex.submit(fetch_encoder), ex.submit(fetch, *VAE, "VAE")]
+        jobs = [ex.submit(fetch_model, url), ex.submit(fetch, *ENCODER, "text_encoder"), ex.submit(fetch, *VAE, "VAE")]
         files = [j.result() for j in jobs]
     gb = sum(os.path.getsize(f) for f in files) / 1e9
     state["download_s"] = round(time.time() - t)

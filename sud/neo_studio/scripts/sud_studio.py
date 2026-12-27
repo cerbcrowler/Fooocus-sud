@@ -33,13 +33,15 @@ SAME = "Use same choices"
 SEED_MAX = 2**32 - 1
 
 DEMO_MODELS = ["krea2_turbo_int8_convrot.safetensors", "lustify-v10-krea-turbo-int8_convrot.safetensors", "krea2_raw_int8_convrot.safetensors"]
-DEMO_TE = ["Qwen3-VL-4B-Heretic-int-quality.safetensors"]
+DEMO_TE = ["qwen3vl_4b_int8_convrot.safetensors"]
 DEMO_VAE = ["qwen_image_vae.safetensors"]
 
 # При старте пода не ставятся, докачиваем, когда с ними решили рисовать: имя файла → папка, что это, адрес, размер, sha256
 LATER = {
     "qwen3vl_4b_int8_convrot.safetensors": ("text_encoder", "штатный энкодер", "https://huggingface.co/Comfy-Org/Krea-2/resolve/588feaf955b08b9ac4723eeb751752ab045dba71/text_encoders/qwen3vl_4b_int8_convrot.safetensors",
                                             4858559240, "32de113cbf8282b02cbff0794b637b9d6676da09314a1db5a30bcea9bf4ee01c"),
+    "Qwen3-VL-4B-Heretic-int-quality.safetensors": ("text_encoder", "энкодер Heretic", "https://huggingface.co/NekoPatsu/Qwen3-VL-4B-TextEncoder/resolve/5203114cd3d773b150b20cd8ab86d7ea63b6e687/Qwen3-VL-4B-Heretic-int-quality.safetensors",
+                                                    4448526295, "3a5fd13ca9899c41c9e85348c5740b97d33b8c62050905906a838701cbf9ff6c"),
     # HDR VAE с civitai 2718533: у автора ещё fp32 и fp8, картинка у всех трёх одинаковая
     "qwen_image_hdr_vae-BF16.safetensors": ("VAE", "VAE «HDR»", "https://civitai.red/api/download/models/3054865", 253806246, "d51d07f00746cc50c487144703fdc75973b79b3dca16b8be530fe11833dbbc45"),
     "qwen_image_HDR_vae_fp32_comfy.safetensors": ("VAE", "VAE «HDR яркий»", "https://huggingface.co/Kijai/QwenImage_experimental/resolve/04987755e10002ff33e4ea307a811487dddd79d9/qwen_image_HDR_vae_fp32_comfy.safetensors",
