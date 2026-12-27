@@ -79,6 +79,8 @@
     const summary = () => { for (const n in cards) cards[n].querySelector('.sub').textContent = SUM[n](); };
     const field = (label, node) => el('label', { className: 'f' }, el('span', { textContent: label }), node);
     const short = (n) => String(n).split(/[\\/]/).pop().replace(/\.(safetensors|sft|ckpt|pth?|bin|gguf)$/i, '');
+    const VAES = { 'qwen_image_vae.safetensors': 'Штатный', 'qwen_image_hdr_vae-BF16.safetensors': 'HDR · сочнее', 'qwen_image_HDR_vae_fp32_comfy.safetensors': 'HDR яркий · сочнее всего', 'Krea2-HD-vae.safetensors': 'HD · контрастнее' };
+    const vaeName = (n) => VAES[n] || short(n), extra = (n) => (S.far[n] ? ` · скачается, ${size(S.far[n])}` : '');
     function choose(o, key, list, label = (x) => x, first) {
         const s = el('select', { on: { change: () => { o[key] = s.value; save(); } } }, first && el('option', { value: '', textContent: first }), list.map((x) => el('option', { value: x, textContent: label(x) })));
         s.value = o[key];
@@ -127,7 +129,7 @@
             });
             return card('model', 'Модель', [icon('plus', 'Чекпоинты из моих папок', () => picker('ckpt')), re],
                 S.models.length ? field('Чекпоинт', choose(U, 'model', S.models, short)) : el('div', { className: 'hint', textContent: 'Моделей пока нет. Нажми плюсик и скачай чекпоинт из своих папок.' }), loadBox,
-                field('Текстовый энкодер', choose(U, 'te', S.te, (n) => short(n) + (S.far[n] ? ` · скачается, ${size(S.far[n])}` : ''))), S.vae.length > 1 && field('VAE', choose(U, 'vae', S.vae, short)));
+                field('Текстовый энкодер', choose(U, 'te', S.te, (n) => short(n) + extra(n))), S.vae.length > 1 && field('VAE: цвет и детали', choose(U, 'vae', S.vae, (n) => vaeName(n) + extra(n))));
         },
         loras() {
             rows.clear();
@@ -867,7 +869,7 @@
         const i = all.indexOf(s), r = flow().find((x) => x.images.includes(s)), m = r.images.indexOf(s) + 1;
         $('prev').disabled = i <= 0; $('next').disabled = i >= all.length - 1;
         $('dl').href = src; $('dl').download = s.file;
-        $('info').textContent = [r.images.length > 1 && `${m} из ${r.images.length}`, 'сид ' + s.seed, s.seconds + ' с'].filter(Boolean).join(' · ');
+        $('info').textContent = [r.images.length > 1 && `${m} из ${r.images.length}`, 'сид ' + s.seed, s.seconds + ' с', s.vae && s.vae !== 'qwen_image_vae.safetensors' && 'VAE ' + vaeName(s.vae).split(' · ')[0]].filter(Boolean).join(' · ');
         if ($('lb').open) zoomShow();
     }
     const step = (d) => { const all = pics(), n = all.indexOf(opened()); if (n >= 0 && all[n + d]) look(all[n + d].key); };
@@ -1008,7 +1010,7 @@
             $('bar').style.width = r.percent + '%';
             $('ptext').textContent = [r.count > 1 && `${Math.min(r.n + 1, r.count)} из ${r.count}`, r.title].filter(Boolean).join(' · ');
             if (r.done) {
-                if (S.far[U.te]) call('state').then((d) => { S = d; settle(); put('model'); }, () => {});      // энкодер мог докачаться
+                if (S.far[U.te] || S.far[U.vae]) call('state').then((d) => { S = d; settle(); put('model'); }, () => {});      // энкодер или VAE могли докачаться
                 if (r.error || r.warn) oops(r.error ? 'Не получилось: ' + r.error : 'Нарисовал, но ' + r.warn);
                 live.shift(); buttons();
                 if (t.images.length) runs.unshift(t);

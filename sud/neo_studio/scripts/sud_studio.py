@@ -36,10 +36,17 @@ DEMO_MODELS = ["krea2_turbo_int8_convrot.safetensors", "lustify-v10-krea-turbo-i
 DEMO_TE = ["Qwen3-VL-4B-Heretic-int-quality.safetensors"]
 DEMO_VAE = ["qwen_image_vae.safetensors"]
 
-# Штатный энкодер Krea 2: при старте пода не ставится, докачиваем, когда с ним решили рисовать
-STOCK_TE = "qwen3vl_4b_int8_convrot.safetensors"
-STOCK_URL = f"https://huggingface.co/Comfy-Org/Krea-2/resolve/588feaf955b08b9ac4723eeb751752ab045dba71/text_encoders/{STOCK_TE}"
-STOCK_SIZE, STOCK_SHA = 4858559240, "32de113cbf8282b02cbff0794b637b9d6676da09314a1db5a30bcea9bf4ee01c"
+# При старте пода не ставятся, докачиваем, когда с ними решили рисовать: имя файла → папка, что это, адрес, размер, sha256
+LATER = {
+    "qwen3vl_4b_int8_convrot.safetensors": ("text_encoder", "штатный энкодер", "https://huggingface.co/Comfy-Org/Krea-2/resolve/588feaf955b08b9ac4723eeb751752ab045dba71/text_encoders/qwen3vl_4b_int8_convrot.safetensors",
+                                            4858559240, "32de113cbf8282b02cbff0794b637b9d6676da09314a1db5a30bcea9bf4ee01c"),
+    # HDR VAE с civitai 2718533: у автора ещё fp32 и fp8, картинка у всех трёх одинаковая
+    "qwen_image_hdr_vae-BF16.safetensors": ("VAE", "VAE «HDR»", "https://civitai.red/api/download/models/3054865", 253806246, "d51d07f00746cc50c487144703fdc75973b79b3dca16b8be530fe11833dbbc45"),
+    "qwen_image_HDR_vae_fp32_comfy.safetensors": ("VAE", "VAE «HDR яркий»", "https://huggingface.co/Kijai/QwenImage_experimental/resolve/04987755e10002ff33e4ea307a811487dddd79d9/qwen_image_HDR_vae_fp32_comfy.safetensors",
+                                                  507591244, "410ec4600c2726897ea728366ff2d4c7145aecfded1ce9e4b1f4137caf74ee1e"),
+    "Krea2-HD-vae.safetensors": ("VAE", "VAE «HD контрастный»", "https://huggingface.co/wikeeyang/Krea2-Turbo-HD-V1/resolve/4ebaa9abc4145ad1176099e5d7f8d491fc016e34/Krea2-HD-vae.safetensors",
+                                 507591324, "3401bbf1953cdc920c3d20ec178cb0368f5527a96cb78abe30904b27a82361f2"),
+}
 
 
 class Bad(ValueError):
@@ -186,8 +193,10 @@ def round_of():
 
 def view():
     te, vae = modules_of()
-    far = {} if STOCK_TE in te else {STOCK_TE: round(STOCK_SIZE / 1048576)}      # ещё не на диске, но выбрать можно
-    te += list(far)
+    far = {n: round(x[3] / 1048576) for n, x in LATER.items() if n not in te and n not in vae}      # ещё не на диске, но выбрать можно
+    te += [n for n in far if LATER[n][0] == "text_encoder"]
+    rank = list(LATER)
+    vae = sorted([*vae, *(n for n in far if LATER[n][0] == "VAE")], key=lambda n: rank.index(n) if n in rank else -1)      # штатный первым
     models = models_of()
     now = [os.path.basename(str(m)) for m in getattr(shared.opts, "forge_additional_modules", None) or []]
     cur = re.sub(r"\s*\[[0-9a-f]+\]$", "", str(getattr(shared.opts, "sd_model_checkpoint", "") or ""))
@@ -296,30 +305,38 @@ def bring(t, loras):
     return tags
 
 
-def bring_te(t, name):
-    """Штатный энкодер выбран, а на диске его нет: качаем. False = нажали «Стоп»."""
-    if name != STOCK_TE or name in modules_of()[0]:
+def bring_file(t, name):
+    """Энкодер или VAE выбран, а на диске его нет: качаем. False = нажали «Стоп»."""
+    te, vae = modules_of()
+    if name not in LATER or name in te or name in vae:
         return True
+    where, label, url, size, want = LATER[name]
     def say(got):
-        t["title"] = f"Качаю штатный энкодер: {100 * got // STOCK_SIZE}%"
+        t["title"] = f"Качаю {label}: {100 * got // size}%"
     if DEMO:                                  # тренажёр: понарошку
         for n in range(1, 21):
             if t["stop"]:
                 return False
-            say(STOCK_SIZE * n // 20)
-            time.sleep(0.3)
-        DEMO_TE.append(name)
+            say(size * n // 20)
+            time.sleep(0.3 if size > 1e9 else 0.1)
+        (DEMO_TE if where == "text_encoder" else DEMO_VAE).append(name)
         return True
     import requests
     from modules import paths
     from modules_forge import main_entry
-    d = os.path.join(paths.models_path, "text_encoder")
+    d = os.path.join(paths.models_path, where)
     os.makedirs(d, exist_ok=True)
-    if shutil.disk_usage(d).free < STOCK_SIZE + 2 * 1024 ** 3:
-        raise Bad("для штатного энкодера нужно 7 ГБ на диске: удали лишний чекпоинт или выбери другой энкодер")
-    tmp, sha, got = os.path.join(d, ".stock.part"), hashlib.sha256(), 0
+    if shutil.disk_usage(d).free < size + 2 * 1024 ** 3:
+        raise Bad(f"чтобы скачать {label}, нужно {size / 1024 ** 3 + 2:.1f} ГБ на диске: удали лишний чекпоинт или выбери другой")
+    head = {}
+    if url.startswith("https://civitai.red/"):      # requests сам уберёт ключ, когда civitai перекинет на хранилище
+        key = (os.environ.get("CIVITAI_TOKEN") or getattr(shared.opts, "custom_api_key", "") or "").strip()
+        head = {"Authorization": f"Bearer {key}"} if key else {}
+    tmp, sha, got = os.path.join(d, ".later.part"), hashlib.sha256(), 0
     try:
-        with requests.get(STOCK_URL, stream=True, timeout=(20, 60)) as r:
+        with requests.get(url, headers=head, stream=True, timeout=(20, 60)) as r:
+            if r.status_code in (401, 403):
+                raise Bad(f"{label} не отдают: проверь ключ civitai или выбери другой")
             r.raise_for_status()
             with open(tmp, "wb") as w:
                 for chunk in r.iter_content(1 << 22):
@@ -329,13 +346,13 @@ def bring_te(t, name):
                     sha.update(chunk)
                     got += len(chunk)
                     say(got)
-        if sha.hexdigest() != STOCK_SHA:
-            raise Bad("штатный энкодер скачался с ошибкой, попробуй ещё раз")
+        if sha.hexdigest() != want:
+            raise Bad(f"{label} скачался с ошибкой, попробуй ещё раз")
         os.replace(tmp, os.path.join(d, name))
     except requests.RequestException:
-        raise Bad("штатный энкодер не скачался: связь оборвалась. Попробуй ещё раз или выбери другой") from None
+        raise Bad(f"{label} не скачался: связь оборвалась. Попробуй ещё раз или выбери другой") from None
     except OSError as e:
-        raise Bad(f"штатный энкодер не записался на диск: {e.strerror}") from None
+        raise Bad(f"{label} не записался на диск: {e.strerror}") from None
     finally:
         with contextlib.suppress(OSError):
             os.remove(tmp)
@@ -416,7 +433,7 @@ def run(t):
     global saved
     req, what, seeds, count, loras = t["job"]
     tags = bring(t, loras)
-    if tags is None or not bring_te(t, what["modules"][0]):
+    if tags is None or not all(bring_file(t, m) for m in what["modules"]):
         return
     if tags:
         req = {**req, "prompt": req["prompt"] + " " + "".join(f"<lora:{stem}:{x['weight']:g}>" for stem, x in tags)}
@@ -445,7 +462,7 @@ def run(t):
         if t["stop"] or t["skip"] or not got:   # недорисованное не показываем
             continue
         key, ext, name, size = store(got, name)
-        t["images"].append({"key": key, "w": size[0], "h": size[1], "file": f"{name}.{ext}", "seed": seed, "subseed": sub if vary else None, "seconds": round(time.time() - began, 1),
+        t["images"].append({"key": key, "w": size[0], "h": size[1], "file": f"{name}.{ext}", "seed": seed, "subseed": sub if vary else None, "seconds": round(time.time() - began, 1), "vae": what["modules"][1],
                             "loras": [{"name": x["name"], "weight": x["weight"], "model": x["model"], "version": x["version"]} for _, x in tags]})
 
 
