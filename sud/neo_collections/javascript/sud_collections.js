@@ -47,7 +47,7 @@
     }
     function addWord(w) { if (!w || area().value.includes(w)) return; write(front(area().value, w, [...led].sort((a, b) => b.length - a.length))); led.add(w); }
     function dropText(t) { write(area().value.replace(t, '').replace(/(,\s*){2,}/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '')); }
-    const weight = (id) => String(H.weight(id) ?? mem.get('w' + id, '1'));
+    const weight = (id, ver) => String(H.weight(id, ver) ?? mem.get('w' + id, '1'));
     const H = window.SudcolHost || {                                               // обычный Neo: лоры живут тегами в промпте txt2img
         base: './sudcol/', label: 'В промпт', early: false,                        // early: можно ли брать лору, которой ещё нет на диске
         weight: () => null, word: addWord, has: (x) => !!x.stem && inPrompt(x.stem),
@@ -314,11 +314,11 @@
         if (!cf) return foot.replaceChildren(el('small', { textContent: 'Недоступна: удалена, скрыта или нет подходящего файла' }));
         if (have && m.kind === 'lora') {
             const on = H.has(have), x = { ...have, base: cv.base };
-            const w = el('input', { type: 'number', step: 0.1, min: -2, max: 3, value: weight(m.id), ariaLabel: 'Сила LoRA', title: 'Сила LoRA', on: { change: (e) => {
-                const n = Number(e.target.value); if (!Number.isFinite(n) || e.target.value === '') { e.target.value = weight(m.id); return; }
+            const w = el('input', { type: 'number', step: 0.1, min: -2, max: 3, value: weight(m.id, have.version), ariaLabel: 'Сила LoRA', title: 'Сила LoRA', on: { change: (e) => {
+                const n = Number(e.target.value); if (!Number.isFinite(n) || e.target.value === '') { e.target.value = weight(m.id, have.version); return; }
                 mem.set('w' + m.id, n); if (H.has(have)) H.weigh(have, n);
             } } });
-            const go = btn(on ? 'Убрать' : H.label, on ? 'on' : 'main', () => { note(H.has(have) ? H.drop(have) : H.add(x, Number(weight(m.id)))); paint(); });
+            const go = btn(on ? 'Убрать' : H.label, on ? 'on' : 'main', () => { note(H.has(have) ? H.drop(have) : H.add(x, Number(weight(m.id, have.version)))); paint(); });
             return foot.replaceChildren(go, w, del(btn, have));
         }
         if (have) return foot.replaceChildren(btn('Выбрать', 'main', () => choose({ ...have, base: cv.base }), 'Сделать основной моделью'), del(btn, have));
@@ -327,7 +327,7 @@
             return foot.replaceChildren(el('div', { className: 'sc-bar' }, el('i', { style: `width:${p}%` }), el('span', { textContent: job.state === 'wait' ? 'в очереди' : p + '%' })), btn('Стоп', '', () => act('cancel', { id: job.id })));
         }
         const soon = H.early && m.kind === 'lora' && !cv.paid && { model: m.id, version: cv.id, title: m.name, vname: cv.name, words: cv.words, img: cv.img, paid: '', base: cv.base };
-        foot.replaceChildren(...(soon ? [btn(H.has(soon) ? 'Убрать' : H.label, H.has(soon) ? 'on' : 'main', () => { note(H.has(soon) ? H.drop(soon) : H.add(soon, Number(weight(m.id)))); moved(); }, 'Скачается сама')] : []),
+        foot.replaceChildren(...(soon ? [btn(H.has(soon) ? 'Убрать' : H.label, H.has(soon) ? 'on' : 'main', () => { note(H.has(soon) ? H.drop(soon) : H.add(soon, Number(weight(m.id, soon.version)))); moved(); }, 'Скачается сама')] : []),
             btn('Скачать · ' + size(cf.mb), cv.paid || soon ? 'wide' : 'main', () => act('download', { version: cv.id, file: cf.id })),
             ...(job ? [el('small', { className: 'bad', textContent: job.error })] : cv.paid ? [el('small', { textContent: 'Скачается, только если купил на civitai' })] : []));
     }

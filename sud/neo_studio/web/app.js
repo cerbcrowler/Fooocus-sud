@@ -295,7 +295,7 @@
             } } });
         const box = el('div', { className: 'lora' + (l.on ? '' : ' off') },
             el('div', { className: 'lt' }, grip, el('input', { type: 'checkbox', checked: l.on, ariaLabel: 'Включить ' + l.name, on: { change: (e) => { turn(l, e.target.checked); arrange(); } } }),
-                el('button', { type: 'button', className: 'lname', title: 'Описание и триггер-слова', on: { click: () => about(l) } }, face(l.model, l.img, 'th'), el('span', {}, l.name, el('small', { textContent: [l.vname, l.paid].filter(Boolean).join(' · ') }))),
+                el('button', { type: 'button', className: 'lname', title: 'Описание и триггер-слова', on: { click: () => about(l) } }, face(l.model, l.img, 'th'), el('span', {}, el('span', { className: 'lnm', textContent: l.name }), el('small', { textContent: [l.vname, l.paid].filter(Boolean).join(' · ') }))),
                 mark, icon('x', 'Убрать из списка', () => dropLora(l), 'mini')),
             el('div', { className: 'lw' }, a, c, b), wordsOf(l).length > 0 && el('div', { className: 'pills' }, wordsOf(l).map(wordBtn)));
         box.lora = l;
@@ -320,9 +320,10 @@
         groups.splice(-1, 0, g); keepGroups(); put('loras');
         return g;
     }
+    const wasOn = (g, l) => g.muted.includes(l.version) || g.muted.includes(l.model);   // раньше помнили по карточке
     function mute(g) {                                                             // как Mute на дорожке: выключить все, потом вернуть те же
         const all = membersOf(g), on = all.filter((l) => l.on);
-        if (on.length) { g.muted = on.map((l) => l.model); for (const l of on) turn(l, false); } else { const back = all.filter((l) => g.muted.includes(l.model)); g.muted = []; for (const l of back) turn(l, true); }
+        if (on.length) { g.muted = on.map((l) => l.version); for (const l of on) turn(l, false); } else { const back = all.filter((l) => wasOn(g, l)); g.muted = []; for (const l of back) turn(l, true); }
         keepGroups(); arrange();
     }
     function groupHead(g) {
@@ -342,7 +343,7 @@
                 n.className = `lgh g-${g.hue || 'none'}` + (g.shut ? ' shut' : '') + (on ? ' live' : '');
                 n.hidden = lone || (!all && (hideOff || !g.id));
                 n.querySelector('.gn').textContent = all ? `${on} из ${all}` : 'пусто'; f.ariaExpanded = !g.shut;
-                p.disabled = !on && !m.some((l) => g.muted.includes(l.model)); p.style.visibility = all ? '' : 'hidden';
+                p.disabled = !on && !m.some((l) => wasOn(g, l)); p.style.visibility = all ? '' : 'hidden';
                 p.title = p.ariaLabel = on ? `Выключить всю группу «${g.name}»` : p.disabled ? 'Включи лоры галочками' : `Вернуть, что было включено в «${g.name}»`;
             } else if (n.lora) {
                 n.className = `lora g-${lone ? 'none' : g.hue || 'none'}` + (n.lora.on ? '' : ' off'); n.querySelector('.lt > input').checked = n.lora.on;
@@ -367,7 +368,7 @@
             groups = groups.filter((x) => x !== g); for (const k in place) if (place[k] === g.id) delete place[k];
             again(); d.close();
         } } });
-        const list = U.loras.map((l) => { const was = groupOf(l.model); return el('label', { className: 'check gl' }, el('input', { type: 'checkbox', checked: was === g, on: { change: (e) => { assign(l.model, e.target.checked ? g.id : was === g ? '' : was.id); put('loras'); } } }), face(l.model, l.img, 'th'), el('span', {}, l.name, was !== g && was.id && el('small', { textContent: 'сейчас: ' + was.name }))); });
+        const list = [...new Map(U.loras.map((l) => [l.model, l])).values()].map((l) => { const was = groupOf(l.model); return el('label', { className: 'check gl' }, el('input', { type: 'checkbox', checked: was === g, on: { change: (e) => { assign(l.model, e.target.checked ? g.id : was === g ? '' : was.id); put('loras'); } } }), face(l.model, l.img, 'th'), el('span', {}, l.name, was !== g && was.id && el('small', { textContent: 'сейчас: ' + was.name }))); });
         const d = dialog('Группа лор', 'about', el('div', { className: 'dbody' }, field('Название', name), el('h3', { textContent: 'Цвет' }), hues,
             list.length > 0 && el('h3', { textContent: 'Какие лоры здесь' }), ...list, el('div', { className: 'bar2 gend' }, up, down, el('span', { className: 'sp' }), del)));
         drawHues(); ends();
@@ -555,6 +556,7 @@
         return { box, draw, read };
     }
 
+    const chosen = new Map();                                                      // карточка → версия, выбранная в окне лор
     function picker(kind = 'lora') {
         const big = kind === 'ckpt', DIR = big ? 'cdir' : 'dir', NO = big ? 'cnodirs' : 'nodirs';
         let cur = mem.get(DIR, 0), find = '', edit = false, hidden = new Set(mem.get(NO, [])), live = true;
@@ -596,20 +598,23 @@
         };
         const tile = (m) => {
             if (big) return ctile(m);
-            const v = m.versions.find((x) => x.id === m.best && krea(x) && x.files.length) || m.versions.find((x) => krea(x) && x.files.length);
-            const st = el('span', { className: 'tst' }), b = el('button', { type: 'button', className: 'tpick', on: { click: () => { const l = U.loras.find((x) => x.model === m.id); if (l) dropLora(l); else addLora(m, v); f(); } } },
-                face(m.id, v.img, 'big'), el('span', { className: 'tn', textContent: m.name }), st);
+            const vs = m.versions.filter((x) => krea(x) && x.files.length), at = (id) => vs.find((x) => x.id === id), mine = () => U.loras.filter((l) => l.model === m.id);
+            let v = at(chosen.get(m.id)) || at((mine()[0] || {}).version) || at(m.best) || vs[0], img = face(m.id, v.img, 'big');
+            const now = () => U.loras.find((l) => l.version === v.id);
+            const st = el('span', { className: 'tst' }), b = el('button', { type: 'button', className: 'tpick', on: { click: () => { const l = now(); chosen.set(m.id, v.id); if (l) dropLora(l); else addLora(m, v); f(); } } }, img, el('span', { className: 'tn', textContent: m.name }), st);
+            const sel = vs.length > 1 && el('select', { className: 'tver', ariaLabel: 'Версия: ' + m.name, on: { change: () => { v = at(Number(sel.value)); chosen.set(m.id, v.id); const n = face(m.id, v.img, 'big'); img.replaceWith(n); img = n; f(); } } }, vs.map((x) => el('option', { value: x.id })));
             const f = () => {
-                const l = U.loras.find((x) => x.model === m.id), id = l ? l.version : v.id, j = jobOf(id);
-                b.classList.toggle('on', !!l); b.ariaPressed = !!l; b.title = l ? 'Убрать из списка' : 'Добавить в список';
-                st.textContent = [l && 'в списке', fileOf(id) ? 'скачана' : j && !j.end ? (j.total ? Math.round(100 * j.done / j.total) + '%' : 'ждёт') : j && j.error ? 'не скачалась' : size(v.files[0].mb), v.paid].filter(Boolean).join(' · ');
+                const l = now(), j = jobOf(v.id), more = mine().length - (l ? 1 : 0);
+                b.classList.toggle('on', !!l); b.ariaPressed = !!l; b.title = (l ? 'Убрать из списка' : 'Добавить в список') + (sel ? ': ' + v.name : '');
+                st.textContent = [l && 'в списке', more > 0 && (l ? 'и ещё ' + more : 'в списке другая'), fileOf(v.id) ? 'скачана' : j && !j.end ? (j.total ? Math.round(100 * j.done / j.total) + '%' : 'ждёт') : j && j.error ? 'не скачалась' : size(v.files[0].mb), v.paid].filter(Boolean).join(' · ');
+                if (sel) { vs.forEach((x, i) => { const t = (U.loras.some((q) => q.version === x.id) ? '✓ ' : '') + x.name + ' · ' + x.base; if (sel.options[i].textContent !== t) sel.options[i].textContent = t; }); sel.value = v.id; }
             };
             marks.set(m.id, f); f();
-            return el('div', { className: 'tile' }, b, icon('info', 'Описание: ' + m.name, () => about(U.loras.find((x) => x.model === m.id) || { model: m.id, version: v.id, name: m.name, words: v.words }, m), 'ti'));
+            return el('div', { className: 'tile' + (sel ? ' many' : '') }, b, sel, icon('info', 'Описание: ' + m.name, () => about(now() || { model: m.id, version: v.id, name: m.name, vname: v.name, words: v.words, img: v.img }, m), 'ti'));
         };
         const fill = () => {
             const src = cur ? list(cur) : dirs().filter((c) => !hidden.has(c.id)).flatMap((c) => list(c.id));
-            const uniq = [...new Map(src.map((m) => [m.id, m])).values()].filter((m) => !find || m.name.toLowerCase().includes(find) || m.versions.some((v) => v.words.some((w) => w.toLowerCase().includes(find))));
+            const uniq = [...new Map(src.map((m) => [m.id, m])).values()].filter((m) => !find || m.name.toLowerCase().includes(find) || m.versions.some((v) => v.name.toLowerCase().includes(find) || v.words.some((w) => w.toLowerCase().includes(find))));
             marks.clear(); grid.replaceChildren(...uniq.map(tile));
             if (shelf.done) msg.textContent = uniq.length ? '' : find ? 'Ничего не нашлось' : (big ? 'Чекпоинтов' : 'Лор') + ' под Krea 2 в папках нет';
         };
@@ -665,9 +670,9 @@
         m = m || [...shelf.items.values()].flat().find((x) => x.id === l.model);
         const vs = m ? m.versions.filter((v) => krea(v) && v.files.length) : [];
         if (vs.length > 1 && U.loras.includes(l)) {
-            const s = el('select', { on: { change: () => { const v = vs.find((x) => x.id === Number(s.value)); Object.assign(l, { version: v.id, vname: v.name, words: v.words, img: v.img, paid: v.paid }); save(); put('loras'); draw(); want(l); } } }, vs.map((v) => el('option', { value: v.id, textContent: `${v.name} · ${v.base}` })));
+            const s = el('select', { on: { change: () => { const v = vs.find((x) => x.id === Number(s.value)); Object.assign(l, { version: v.id, vname: v.name, words: v.words, img: v.img, paid: v.paid }); save(); put('loras'); draw(); want(l); } } }, vs.map((v) => el('option', { value: v.id, textContent: `${v.name} · ${v.base}` + (v.id !== l.version && U.loras.some((x) => x.version === v.id) ? ' · уже в списке' : ''), disabled: v.id !== l.version && U.loras.some((x) => x.version === v.id) })));
             s.value = l.version; ver.append(field('Версия', s));
-        }
+        } else if (vs.length > 1) ver.append(el('div', { className: 'hint', textContent: `Версия: ${(vs.find((v) => v.id === l.version) || {}).name || '?'}. Всего их ${vs.length}, выбрать можно в окне «Мои лоры» под картинкой.` }));
         story(l.model, l.version, text, shots);
     }
     // ───── свои превью лоры: три картинки и промпт, всё зашифровано (keep.js) ─────
@@ -683,9 +688,9 @@
         const store = (next) => act('Шифрую и сохраняю…', async () => { await Keep.write(l.model, next); set = next; });
         const button = (text, fn, cls = '') => el('button', { type: 'button', className: 'btn ' + cls, textContent: text, disabled: !!busy, on: { click: fn } });
         const shot = (src, tag, title, fn, x, cls = '') => el('div', { className: 'fs ' + cls }, el('button', { type: 'button', className: 'fp', title, ariaLabel: title, on: { click: fn } }, el('img', { src, alt: '', className: set && set.adult ? 'adult' : '' })), tag && el('span', { className: 'ftag', textContent: tag }), x);
-        const mates = () => U.loras.filter((x) => x.on && x.model !== l.model);
+        const mates = () => U.loras.filter((x) => x.on && x.version !== l.version);
         const crew = () => {                                                       // порядок как в списке; самой лоры в списке может и не быть
-            const me = { model: l.model, version: l.version, name: l.name, weight: l.weight || 1, on: true }, all = U.loras.filter((x) => x.on || x.model === l.model).map((x) => (x.model === l.model ? me : { ...x }));
+            const me = { model: l.model, version: l.version, name: l.name, weight: l.weight || 1, on: true }, all = U.loras.filter((x) => x.on || x.version === l.version).map((x) => (x.version === l.version ? me : { ...x }));
             return all.includes(me) ? all : [me, ...all];
         };
         const mateWords = () => [...new Set(mates().flatMap((x) => { const w = wordsOf(x), used = w.filter(hasWord); return used.length ? used : w.slice(0, 1); }))].filter((w) => !t.value.includes(w.replace(/[,\s]+$/, '')));
@@ -754,7 +759,7 @@
     function toFace(s) {                                                           // картинка на экране → превью её лоры
         const list = (s.loras || []).filter((x) => x.model), go = (x) => {
             const D = draftOf(x.model); D.keys = [...new Set([s.key, ...D.keys])]; D.off.delete(s.key);
-            about(U.loras.find((l) => l.model === x.model) || { model: x.model, version: x.version, name: x.name, words: [], weight: x.weight });
+            about(U.loras.find((l) => l.version === x.version) || { model: x.model, version: x.version, name: x.name, words: [], weight: x.weight });
         };
         setFold('face', false);
         if (list.length === 1) { go(list[0]); return; }
@@ -875,12 +880,12 @@
     const flat = (s) => String(s).toLowerCase().replace(/\+/g, 'p').replace(/[^a-z0-9]/g, '');
     window.SudcolHost = {
         base: '../sudcol/', label: 'В лоры', early: true, word: addWord, changed: async () => { await pull(); try { S = await call('refresh', {}); settle(); put('model'); } catch { /* покажет следующий опрос */ } }, blur, edited: () => { shelf.cols = []; shelf.items.clear(); },
-        weight: (id) => U.loras.find((l) => l.model === id)?.weight, has: (x) => !!inList(x)?.on,
+        weight: (id, ver) => U.loras.find((l) => (ver ? l.version === ver : l.model === id))?.weight, has: (x) => !!inList(x)?.on,
         weigh: (x, n) => { inList(x).weight = fit(n, -100, 100, 0.01); save(); put('loras'); },
         drop: (x) => { dropLora(inList(x)); return 'Убрал из карточки «Лоры»'; },
         add(x, n) {
             if (alien(x)) return `Это лора под ${x.base}, с Krea 2 она не заработает`;
-            const old = U.loras.findIndex((l) => l.model === x.model), l = lora(x, n);
+            const old = U.loras.findIndex((l) => l.version === x.version), l = lora(x, n);
             if (old >= 0) { turn(U.loras[old], false); U.loras[old] = l; } else U.loras.push(l);
             if (l.words[0]) addWord(l.words[0]);
             unfold(l.model); save(); put('loras'); want(l);
@@ -889,7 +894,7 @@
         take(text, list) {                                                         // свои прежние лоры не удаляем, а выключаем
             const undo = undoer(), got = (list || []).filter((i) => !alien(i) && (i.have || i.soon)).map((i) => lora(i.have || i.soon, i.weight));
             U.prompt = text;
-            if (list) { for (const l of U.loras) { l.on = false; l.used = []; } U.loras = [...got, ...U.loras.filter((l) => !got.some((g) => g.model === l.model))]; }
+            if (list) { for (const l of U.loras) { l.on = false; l.used = []; } U.loras = [...got, ...U.loras.filter((l) => !got.some((g) => g.version === l.version))]; }
             redraw(); if (list) for (const l of got) want(l);
             return { say: !list ? 'Промпт заменён' : got.length < list.length ? `Взял промпт, лор: ${got.length} из ${list.length}. Остальные платные, удалены или не под Krea 2` : 'Взял промпт и лоры: ' + got.length, undo };
         },
