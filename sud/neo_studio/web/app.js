@@ -29,7 +29,12 @@
         cloud: '<path d="M12 13v8l-4-4M12 21l4-4"/><path d="M4.4 15.3A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.4 8.3"/>',
         eye: '<path d="M2 12.3a1 1 0 0 1 0-.7 10.8 10.8 0 0 1 20 0 1 1 0 0 1 0 .7 10.8 10.8 0 0 1-20 0"/><circle cx="12" cy="12" r="3"/>',
         info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+        face: '<path d="M16 5h6M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><circle cx="12" cy="10" r="3"/><path d="M6.5 21a5.5 5.5 0 0 1 11 0"/>',
         chev: '<path d="m6 9 6 6 6-6"/>',
+        eyeoff: '<path d="M10.7 5.1a10.7 10.7 0 0 1 11.2 6.6 1 1 0 0 1 0 .7 10.8 10.8 0 0 1-1.4 2.5M14.1 14.2a3 3 0 0 1-4.3-4.3"/><path d="M17.5 17.5a10.8 10.8 0 0 1-15.4-5.2 1 1 0 0 1 0-.7 10.8 10.8 0 0 1 4.4-5.1M2 2l20 20"/>',
+        power: '<path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/>',
+        layers: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 12 10 5 6-3M2 17l10 5 3-1.5M19 16v6M22 19h-6"/>',
+        up: '<path d="m18 15-6-6-6 6"/>',
         pen: '<path d="M21.2 6.8a2.8 2.8 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8L2 21.4a.5.5 0 0 0 .6.6l4.4-1.3a2 2 0 0 0 .8-.5zM15 5l4 4"/>',
     };
     const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -126,8 +131,12 @@
         },
         loras() {
             rows.clear();
-            return card('loras', 'Лоры', [icon('plus', 'Добавить лору из моих папок', () => picker())],
-                ...U.loras.map(loraRow), !U.loras.length && el('button', { type: 'button', className: 'btn', textContent: 'Выбрать из моих папок', on: { click: () => picker() } }));
+            const hid = icon(hideOff ? 'eyeoff' : 'eye', hideOff ? 'Показать выключенные лоры' : 'Скрыть выключенные лоры', () => { hideOff = !hideOff; mem.set('hideoff', hideOff); peek.clear(); put('loras'); }, hideOff ? 'on' : '');
+            hid.ariaPressed = hideOff;
+            lst = U.loras.length ? el('div', { className: 'lst' }, groups.flatMap((g) => [groupHead(g), ...U.loras.filter((l) => groupOf(l.model) === g).map(loraRow), groupMore(g)])) : null;
+            if (lst) arrange();
+            return card('loras', 'Лоры', [U.loras.length > 0 && hid, U.loras.length > 0 && icon('layers', 'Новая группа', () => groupBox(newGroup())), icon('plus', 'Добавить лору из моих папок', () => picker())].filter(Boolean),
+                lst, !U.loras.length && el('button', { type: 'button', className: 'btn', textContent: 'Выбрать из моих папок', on: { click: () => picker() } }));
         },
         sampling() {
             const same = (p) => ['steps', 'cfg', 'shift'].every((k) => U[k] === p[k]);
@@ -238,10 +247,21 @@
     }
     function addLora(m, v) {
         U.loras.push({ model: m.id, version: v.id, name: m.name, vname: v.name, img: v.img, words: v.words, paid: v.paid, weight: 1, on: true, used: [] });
-        save(); put('loras'); want(U.loras.at(-1));
+        unfold(m.id); save(); put('loras'); want(U.loras.at(-1));
     }
     function dropLora(l) { turn(l, false); U.loras = U.loras.filter((x) => x !== l); save(); put('loras'); }
     const pic = (img, cls) => (img ? el('img', { className: cls + (img.adult ? ' adult' : ''), src: img.url, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }) : el('span', { className: cls }));
+    // лицо лоры: своё превью, если есть, иначе картинка с civitai
+    function face(model, img, cls) {
+        const n = el('img', { className: cls, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' });
+        const theirs = () => { n.classList.remove('mine'); n.classList.toggle('adult', !!(img && img.adult)); if (img) n.src = img.url; else n.removeAttribute('src'); };
+        n.dataset.face = model;
+        n.fill = async () => { const f = await Keep.face(model); if (f) { n.classList.add('mine'); n.classList.toggle('adult', f.adult); n.src = f.url; } else theirs(); };
+        n.addEventListener('error', () => { if (n.classList.contains('mine')) theirs(); });
+        if (Keep.state() === 'open') n.fill(); else theirs();
+        return n;
+    }
+    Keep.onchange(() => { for (const n of document.querySelectorAll('[data-face]')) n.fill(); if (S) show(); });
     function loraRow(l) {
         const mark = el('span', { className: 'mark' });
         const draw = () => {
@@ -269,12 +289,13 @@
         const grip = el('button', { type: 'button', className: 'grip', innerHTML: svg('grip'), title: 'Перетащи, чтобы поменять порядок', ariaLabel: 'Порядок: ' + l.name + '. Стрелки вверх и вниз', on: {
             pointerdown: (e) => drag(e, box), keydown: (e) => {
                 const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!d) return;
-                e.preventDefault(); const o = d < 0 ? box.previousElementSibling : box.nextElementSibling;
-                if (o) { if (d < 0) box.after(o); else box.before(o); order(box.parentNode); }
+                e.preventDefault(); const h = hop(box, d); if (!h) return;
+                h.go(); order(box); const n = [...lst.children].find((x) => x.lora === l);
+                if (n && !n.hidden) { n.querySelector('.grip').focus(); n.scrollIntoView({ block: 'nearest' }); }
             } } });
         const box = el('div', { className: 'lora' + (l.on ? '' : ' off') },
-            el('div', { className: 'lt' }, grip, el('input', { type: 'checkbox', checked: l.on, ariaLabel: 'Включить ' + l.name, on: { change: (e) => { turn(l, e.target.checked); box.classList.toggle('off', !l.on); } } }),
-                el('button', { type: 'button', className: 'lname', title: 'Описание и триггер-слова', on: { click: () => about(l) } }, pic(l.img, 'th'), el('span', {}, l.name, el('small', { textContent: [l.vname, l.paid].filter(Boolean).join(' · ') }))),
+            el('div', { className: 'lt' }, grip, el('input', { type: 'checkbox', checked: l.on, ariaLabel: 'Включить ' + l.name, on: { change: (e) => { turn(l, e.target.checked); arrange(); } } }),
+                el('button', { type: 'button', className: 'lname', title: 'Описание и триггер-слова', on: { click: () => about(l) } }, face(l.model, l.img, 'th'), el('span', {}, l.name, el('small', { textContent: [l.vname, l.paid].filter(Boolean).join(' · ') }))),
                 mark, icon('x', 'Убрать из списка', () => dropLora(l), 'mini')),
             el('div', { className: 'lw' }, a, c, b), wordsOf(l).length > 0 && el('div', { className: 'pills' }, wordsOf(l).map(wordBtn)));
         box.lora = l;
@@ -282,23 +303,121 @@
     }
     const SPANS = [[2, 0.05], [5, 0.1], [15, 0.5], [30, 1], [100, 5]];             // ход ползунка и шаг; выбор помним за моделью
     const spans = mem.get('spans', {}), spanOf = (l) => spans[l.model] || (/slider/i.test(l.name) ? 5 : 2);
-    function order(body) { U.loras = [...body.children].map((x) => x.lora).filter(Boolean); save(); }
+    // ───── группы лор: только порядок на экране, на рисование не влияют ─────
+    // Заголовки и лоры лежат в одном плоском списке: группа лоры = ближайший заголовок над ней.
+    const HUES = { yellow: 'Жёлтый', orange: 'Оранжевый', red: 'Красный', pink: 'Розовый', lilac: 'Сиреневый', blue: 'Синий', aqua: 'Бирюзовый', green: 'Зелёный', sand: 'Песочный' };
+    let groups = mem.get('groups', null), lst = null, hideOff = mem.get('hideoff', false) === true;
+    if (!Array.isArray(groups)) groups = [['g1', 'Персонажи', 'yellow'], ['g2', 'Цвет', 'orange'], ['g3', 'Комплексные', 'aqua'], ['g4', 'Одежда', 'blue'], ['g5', 'Эмоции', 'pink']].map(([id, name, hue]) => ({ id, name, hue, shut: false, muted: [] }));
+    if (!groups.some((g) => g.id === '')) groups.push({ id: '', name: 'Без группы', hue: '', shut: false, muted: [] });     // всегда последняя
+    const place = mem.get('place', {}), peek = new Set();                          // модель → группа (помним и после удаления из списка); где подсмотрели выключенные
+    const keepGroups = () => { mem.set('groups', groups); mem.set('place', place); };
+    const groupOf = (model) => groups.find((g) => g.id === place[model]) || groups.at(-1);
+    const membersOf = (g) => U.loras.filter((l) => groupOf(l.model) === g);
+    const assign = (model, id) => { if (id) place[model] = id; else delete place[model]; keepGroups(); };
+    const unfold = (model) => { const g = groupOf(model); if (g.shut) { g.shut = false; keepGroups(); } };
+    function newGroup() {
+        const used = groups.map((g) => g.hue), g = { id: 'g' + Date.now().toString(36), name: 'Новая группа', hue: Object.keys(HUES).find((h) => !used.includes(h)) || 'sand', shut: false, muted: [] };
+        groups.splice(-1, 0, g); keepGroups(); put('loras');
+        return g;
+    }
+    function mute(g) {                                                             // как Mute на дорожке: выключить все, потом вернуть те же
+        const all = membersOf(g), on = all.filter((l) => l.on);
+        if (on.length) { g.muted = on.map((l) => l.model); for (const l of on) turn(l, false); } else { const back = all.filter((l) => g.muted.includes(l.model)); g.muted = []; for (const l of back) turn(l, true); }
+        keepGroups(); arrange();
+    }
+    function groupHead(g) {
+        const dot = g.id ? el('button', { type: 'button', className: 'gdot', title: 'Цвет, название и состав группы', ariaLabel: 'Настроить группу ' + g.name, on: { click: () => groupBox(g) } }, el('i')) : el('span', { className: 'gdot' }, el('i'));
+        const n = el('div', { className: 'lgh' }, dot,
+            el('button', { type: 'button', className: 'gfold', title: 'Свернуть или развернуть', on: { click: () => { g.shut = !g.shut; keepGroups(); arrange(); } } }, el('b', { textContent: g.name }), el('span', { className: 'gn' }), el('span', { className: 'chev', innerHTML: svg('chev') })),
+            icon('power', '', () => mute(g), 'mini gpow'));
+        n.grp = g; return n;
+    }
+    function groupMore(g) { const n = el('button', { type: 'button', className: 'gmore', on: { click: () => { if (!peek.delete(g.id)) peek.add(g.id); arrange(); } } }); n.more = g; return n; }
+    function arrange() {                                                           // что видно, счётчики и цвета
+        if (!lst) return;
+        const lone = groups.length === 1; let g = groups[0], on = 0, all = 0;
+        for (const n of lst.children) {
+            if (n.grp) {
+                g = n.grp; const m = membersOf(g), p = n.querySelector('.gpow'), f = n.querySelector('.gfold'); all = m.length; on = m.filter((l) => l.on).length;
+                n.className = `lgh g-${g.hue || 'none'}` + (g.shut ? ' shut' : '') + (on ? ' live' : '');
+                n.hidden = lone || (!all && (hideOff || !g.id));
+                n.querySelector('.gn').textContent = all ? `${on} из ${all}` : 'пусто'; f.ariaExpanded = !g.shut;
+                p.disabled = !on && !m.some((l) => g.muted.includes(l.model)); p.style.visibility = all ? '' : 'hidden';
+                p.title = p.ariaLabel = on ? `Выключить всю группу «${g.name}»` : p.disabled ? 'Включи лоры галочками' : `Вернуть, что было включено в «${g.name}»`;
+            } else if (n.lora) {
+                n.className = `lora g-${lone ? 'none' : g.hue || 'none'}` + (n.lora.on ? '' : ' off'); n.querySelector('.lt > input').checked = n.lora.on;
+                n.hidden = (g.shut && !lone) || (hideOff && !n.lora.on && !peek.has(g.id));
+            } else {
+                const off = all - on, seen = peek.has(g.id);
+                n.className = `gmore g-${g.hue || 'none'}`; n.hidden = !hideOff || !off || (g.shut && !lone);
+                n.textContent = seen ? 'спрятать выключенные' : off % 10 === 1 && off % 100 !== 11 ? `ещё ${off} выключена` : `ещё ${off} выключены`;
+            }
+        }
+    }
+    function groupBox(g) {                                                         // название, цвет, место, состав
+        const again = () => { keepGroups(); put('loras'); };
+        const name = el('input', { type: 'text', value: g.name, maxLength: 40, ariaLabel: 'Название группы', on: { change: () => { g.name = name.value.trim() || g.name; name.value = g.name; again(); }, keydown: (e) => { if (e.key === 'Enter') { name.blur(); d.close(); } } } });
+        const hues = el('div', { className: 'hues' }), drawHues = () => hues.replaceChildren(...Object.entries(HUES).map(([h, t]) => el('button', { type: 'button', className: `hue g-${h}` + (g.hue === h ? ' on' : ''), title: t, ariaLabel: t, ariaPressed: g.hue === h, on: { click: () => { g.hue = h; again(); drawHues(); } } }, el('i'))));
+        const up = icon('up', 'Выше', () => shift(-1)), down = icon('chev', 'Ниже', () => shift(1));
+        const ends = () => { const i = groups.indexOf(g); up.disabled = i === 0; down.disabled = i >= groups.length - 2; };
+        const shift = (k) => { const i = groups.indexOf(g); groups.splice(i, 1); groups.splice(i + k, 0, g); again(); ends(); };
+        let sure = false;
+        const del = el('button', { type: 'button', className: 'btn', textContent: 'Удалить группу', on: { click: () => {
+            if (!sure) { sure = true; del.textContent = 'Точно? Лоры останутся'; setTimeout(() => { sure = false; del.textContent = 'Удалить группу'; }, 4000); return; }
+            groups = groups.filter((x) => x !== g); for (const k in place) if (place[k] === g.id) delete place[k];
+            again(); d.close();
+        } } });
+        const list = U.loras.map((l) => { const was = groupOf(l.model); return el('label', { className: 'check gl' }, el('input', { type: 'checkbox', checked: was === g, on: { change: (e) => { assign(l.model, e.target.checked ? g.id : was === g ? '' : was.id); put('loras'); } } }), face(l.model, l.img, 'th'), el('span', {}, l.name, was !== g && was.id && el('small', { textContent: 'сейчас: ' + was.name }))); });
+        const d = dialog('Группа лор', 'about', el('div', { className: 'dbody' }, field('Название', name), el('h3', { textContent: 'Цвет' }), hues,
+            list.length > 0 && el('h3', { textContent: 'Какие лоры здесь' }), ...list, el('div', { className: 'bar2 gend' }, up, down, el('span', { className: 'sp' }), del)));
+        drawHues(); ends();
+        if (g.name === 'Новая группа') { name.focus(); name.select(); }
+    }
+    function groupPick(l) {                                                        // выбор группы в описании лоры
+        const s = el('select', { on: { change: () => {
+            if (s.value === '+') { const g = newGroup(); assign(l.model, g.id); put('loras'); fill(); groupBox(g); return; }
+            assign(l.model, s.value); put('loras');
+        } } });
+        const fill = () => { s.replaceChildren(...groups.map((g) => el('option', { value: g.id, textContent: g.name })), el('option', { value: '+', textContent: '+ Новая группа' })); s.value = groupOf(l.model).id; };
+        fill(); s.addEventListener('focus', fill);
+        return field('Группа', s);
+    }
+    function hop(box, dir) {                                                       // видимый сосед и перенос его (со всем спрятанным между) на другую сторону
+        const next = (n) => (dir > 0 ? n.nextElementSibling : n.previousElementSibling), list = []; let o = next(box);
+        for (; o && (o.hidden || o.more); o = next(o)) list.push(o);
+        if (!o) return null;
+        list.push(o);
+        if (dir < 0 && o.grp) {
+            let p = next(o); while (p && !(p.grp && !p.hidden)) p = next(p);
+            if (!p) return null;                                                   // выше первой группы некуда
+            for (p = next(o); p && p.more && next(p).grp && next(p).hidden; p = next(next(p))) list.push(p, next(p));     // пустые спрятанные группы (заголовок + «ещё») пропускаем
+        }
+        return { o, go() { if (dir > 0) box.before(...list); else box.after(...list.reverse()); } };
+    }
+    const under = (box) => { let n = box.previousElementSibling; while (n && !n.grp) n = n.previousElementSibling; return n ? n.grp : groups.at(-1); };
+    function order(box) {                                                          // порядок и группы со страницы
+        const was = groupOf(box.lora.model), now = under(box);
+        U.loras = [...lst.children].map((x) => x.lora).filter(Boolean); save();
+        if (was === now) { arrange(); return; }
+        assign(box.lora.model, now.id); put('loras');
+    }
     function drag(e, box) {                                                        // двигаем соседей, а не саму строку: иначе палец «теряет» её
         if (e.button) return;
-        const g = e.currentTarget, body = box.parentNode, pane = $('right'); let y = e.clientY;
+        const g = e.currentTarget, pane = $('right'); let y = e.clientY;
         g.setPointerCapture(e.pointerId); box.classList.add('drag');
         const mid = (n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; };
         const step = () => {
-            for (let o; (o = box.nextElementSibling) && o.lora && y > mid(o);) box.before(o);
-            for (let o; (o = box.previousElementSibling) && o.lora && y < mid(o);) box.after(o);
+            for (let h; (h = hop(box, 1)) && y > mid(h.o);) h.go();
+            for (let h; (h = hop(box, -1)) && y < mid(h.o);) h.go();
+            box.className = `lora drag g-${under(box).hue || 'none'}` + (box.lora.on ? '' : ' off');     // цвет группы, куда попадёт
         };
         const move = (x) => { y = x.clientY; step(); };
         const timer = setInterval(() => {                                          // у края список едет сам
             const flat = getComputedStyle(pane).overflowY === 'visible', r = flat ? { top: 90, bottom: innerHeight - 70 } : pane.getBoundingClientRect(), d = y < r.top + 36 ? -9 : y > r.bottom - 36 ? 9 : 0;
             const b = box.getBoundingClientRect();
-            if (d && (d < 0 ? box.previousElementSibling || b.top < r.top : box.nextElementSibling || b.bottom > r.bottom)) { (flat ? document.scrollingElement : pane).scrollTop += d; step(); }
+            if (d && (d < 0 ? hop(box, -1) || b.top < r.top : hop(box, 1) || b.bottom > r.bottom)) { (flat ? document.scrollingElement : pane).scrollTop += d; step(); }
         }, 16);
-        const end = () => { clearInterval(timer); box.classList.remove('drag'); for (const n of ['pointerup', 'pointercancel']) g.removeEventListener(n, end); g.removeEventListener('pointermove', move); order(body); };
+        const end = () => { clearInterval(timer); box.classList.remove('drag'); for (const n of ['pointerup', 'pointercancel']) g.removeEventListener(n, end); g.removeEventListener('pointermove', move); order(box); };
         g.addEventListener('pointermove', move); g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
     }
 
@@ -479,7 +598,7 @@
             if (big) return ctile(m);
             const v = m.versions.find((x) => x.id === m.best && krea(x) && x.files.length) || m.versions.find((x) => krea(x) && x.files.length);
             const st = el('span', { className: 'tst' }), b = el('button', { type: 'button', className: 'tpick', on: { click: () => { const l = U.loras.find((x) => x.model === m.id); if (l) dropLora(l); else addLora(m, v); f(); } } },
-                pic(v.img, 'big'), el('span', { className: 'tn', textContent: m.name }), st);
+                face(m.id, v.img, 'big'), el('span', { className: 'tn', textContent: m.name }), st);
             const f = () => {
                 const l = U.loras.find((x) => x.model === m.id), id = l ? l.version : v.id, j = jobOf(id);
                 b.classList.toggle('on', !!l); b.ariaPressed = !!l; b.title = l ? 'Убрать из списка' : 'Добавить в список';
@@ -538,7 +657,7 @@
         };
         const sel = () => { const s = getSelection(), t = String(s).trim(); if (t && t.length < 300 && s.anchorNode && text.contains(s.anchorNode)) inp.value = t.replace(/\s+/g, ' '); };
         document.addEventListener('selectionchange', sel);
-        const d = dialog(l.name, 'about', el('div', { className: 'dbody' }, ver, el('h3', { textContent: 'Триггер-слова' }), el('div', { className: 'hint', textContent: 'Нажми, и слово встанет в промпт. Нажми ещё раз, и уйдёт.' }), chips,
+        const d = dialog(l.name, 'about', el('div', { className: 'dbody' }, ver, groupPick(l), faceBox(l), el('h3', { textContent: 'Триггер-слова' }), el('div', { className: 'hint', textContent: 'Нажми, и слово встанет в промпт. Нажми ещё раз, и уйдёт.' }), chips,
             el('div', { className: 'bar2' }, inp, el('button', { type: 'button', className: 'btn', textContent: 'Запомнить', on: { click: keep } })), shots, el('h3', { textContent: 'Описание' }), text,
             el('a', { className: 'btn', href: `https://civitai.red/models/${Number(l.model)}?modelVersionId=${Number(l.version)}`, target: '_blank', rel: 'noopener noreferrer', textContent: 'Открыть на civitai' })));
         d.addEventListener('close', () => document.removeEventListener('selectionchange', sel));
@@ -550,6 +669,119 @@
             s.value = l.version; ver.append(field('Версия', s));
         }
         story(l.model, l.version, text, shots);
+    }
+    // ───── свои превью лоры: три картинки и промпт, всё зашифровано (keep.js) ─────
+    const TEMPLATE = 'portrait, looking at the viewer, simple background, soft natural light, highly detailed';
+    const drafts = new Map();                                                      // модель → { run, keys, off }: нарисованное, но ещё не сохранённое
+    const draftOf = (id) => { if (!drafts.has(id)) drafts.set(id, { run: '', keys: [], off: new Set() }); return drafts.get(id); };
+    function faceBox(l) {
+        const box = el('div', { className: 'faces' }), D = draftOf(l.model), t = el('textarea', { rows: 2, ariaLabel: 'Промпт для превью' });
+        let set = null, bad = '', busy = '', sure = -1, sureT = 0, seen = '';
+        const nice = () => { const w = wordsOf(l).filter(hasWord), one = (w.length ? w : wordsOf(l).slice(0, 1)).map((x) => x.replace(/[,\s]+$/, '')); return (base) => [...one.filter((x) => !base.includes(x)), base].join(', '); };
+        const job = () => flow().find((r) => r.id === D.run), shotKeys = () => [...new Set([...D.keys, ...((job() || {}).images || []).map((x) => x.key)])].filter((k) => pics().some((x) => x.key === k));
+        const act = async (label, fn) => { busy = label; bad = ''; draw(); try { await fn(); } catch (e) { bad = e.message; } busy = ''; draw(); };
+        const store = (next) => act('Шифрую и сохраняю…', async () => { await Keep.write(l.model, next); set = next; });
+        const button = (text, fn, cls = '') => el('button', { type: 'button', className: 'btn ' + cls, textContent: text, disabled: !!busy, on: { click: fn } });
+        const shot = (src, tag, title, fn, x, cls = '') => el('div', { className: 'fs ' + cls }, el('button', { type: 'button', className: 'fp', title, ariaLabel: title, on: { click: fn } }, el('img', { src, alt: '', className: set && set.adult ? 'adult' : '' })), tag && el('span', { className: 'ftag', textContent: tag }), x);
+        const mates = () => U.loras.filter((x) => x.on && x.model !== l.model);
+        const crew = () => {                                                       // порядок как в списке; самой лоры в списке может и не быть
+            const me = { model: l.model, version: l.version, name: l.name, weight: l.weight || 1, on: true }, all = U.loras.filter((x) => x.on || x.model === l.model).map((x) => (x.model === l.model ? me : { ...x }));
+            return all.includes(me) ? all : [me, ...all];
+        };
+        const mateWords = () => [...new Set(mates().flatMap((x) => { const w = wordsOf(x), used = w.filter(hasWord); return used.length ? used : w.slice(0, 1); }))].filter((w) => !t.value.includes(w.replace(/[,\s]+$/, '')));
+        const helpers = () => {                                                    // кто ещё рисует, и их слова одним нажатием
+            const who = mates(), words = mateWords(); if (!who.length) return [];
+            return [el('div', { className: 'hint', textContent: 'Вместе с ней рисуют включённые: ' + who.map((x) => x.name + ' ' + String(x.weight).replace('.', ',')).join(' · ') + (words.length ? '. Их слова, нажми, чтобы добавить в промпт:' : '') }),
+                words.length ? el('div', { className: 'pills' }, words.map((w) => el('button', { type: 'button', className: 'pill', textContent: w, on: { click: () => { t.value = [t.value.trim().replace(/[,\s]+$/, ''), w.replace(/[,\s]+$/, '')].filter(Boolean).join(', '); draw(); } } }))) : ''];
+        };
+        async function paint() {                                                   // три варианта: эта лора (даже выключенная) и все с галочкой
+            const text = t.value.trim();
+            if (!text) { t.focus(); return; }
+            await act('Ставлю в очередь…', async () => {
+                const r = await call('generate', { ...U, prompt: text, negative: '', count: 3, seed: -1, width: 896, height: 1120, hr: { ...U.hr, on: false }, extra: { ...U.extra, on: false },
+                    loras: crew() });
+                D.run = r.id; D.keys = []; D.off.clear(); D.prompt = text;
+                if (crew().some((x) => !fileOf(x.version))) setTimeout(pull, 700);
+                halted = false; live.push({ ...r, seen: -1 }); if (live.length === 1) { open = null; begin(); } buttons(); show();
+            });
+        }
+        const keep = () => act('Шифрую и сохраняю…', async () => {
+            const parts = [];
+            for (const k of shotKeys().filter((k) => !D.off.has(k)).slice(0, 3)) { const r = await fetch('api/image/' + k); if (!r.ok) throw new Error('картинка уже стёрлась на поде'); parts.push(await Keep.shrink(await r.blob(), 1024, 0.85)); }
+            const next = { prompt: t.value.trim(), adult: !!(set && set.adult), parts: [...parts, ...(set ? set.parts : [])].slice(0, 3) };
+            await Keep.write(l.model, next); set = next; D.run = ''; D.keys = []; D.off.clear();
+        });
+        function draw() {
+            const st = Keep.state(), body = [];
+            if (st === 'off') body.push(el('div', { className: 'hint', textContent: 'Свои превью недоступны: ' + (Keep.why() || 'хранилище не отвечает') }));
+            else if (st !== 'open') body.push(el('div', { className: 'hint', textContent: 'Нарисуй лоре своё лицо вместо картинки с civitai. Хранится зашифрованным, поэтому сначала пароль.' }), button(st === 'new' ? 'Придумать пароль' : 'Ввести пароль', settings));
+            else {
+                const old = set ? set.parts : [], keys = shotKeys(), j = job(), run = j && live.includes(j);
+                if (old.length) body.push(el('div', { className: 'fshots' }, old.map((p, i) => shot(urlOf(p), i ? '' : 'главная', i ? 'Сделать главной' : 'Главная: её видно в списке', () => { if (i && !busy) store({ ...set, parts: [p, ...old.filter((x) => x !== p)] }); },
+                    icon('x', sure === i ? 'Нажми ещё раз, чтобы удалить' : 'Удалить это превью', () => { clearTimeout(sureT); if (busy) return; if (sure !== i) { sure = i; sureT = setTimeout(() => { sure = -1; draw(); }, 4000); draw(); return; } sure = -1; store({ ...set, parts: old.filter((x) => x !== p) }); }, 'mini fx' + (sure === i ? ' sure' : '')), i ? '' : 'main'))),
+                    el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: !!set.adult, disabled: !!busy, on: { change: (e) => store({ ...set, adult: e.target.checked }) } }), 'Это 18+: размывать, когда включено размытие'));
+                if (keys.length || run) {
+                    const on = keys.filter((k) => !D.off.has(k));
+                    body.push(el('div', { className: 'hint', textContent: run ? `Рисую: готово ${keys.length} из ${j.count}` : 'Лишние сними нажатием. Первая из выбранных станет главной.' }),
+                        el('div', { className: 'fshots' }, keys.map((k) => shot('api/thumb/' + k, on[0] === k ? 'главная' : '', D.off.has(k) ? 'Взять' : 'Не брать', () => { if (!D.off.delete(k)) D.off.add(k); draw(); }, null, D.off.has(k) ? 'off' : 'main'))),
+                        !run && el('div', { className: 'bar2' }, button(on.length > 1 ? `Сохранить ${Math.min(on.length, 3)}` : 'Сохранить', keep, on.length ? 'go1' : 'hid'), button('Выбросить', () => { D.run = ''; D.keys = []; D.off.clear(); draw(); })));
+                }
+                body.push(field('Промпт для превью', t), ...helpers(), el('div', { className: 'bar2' }, button(run ? 'Рисуется…' : keys.length || old.length ? 'Нарисовать ещё 3' : 'Нарисовать 3 варианта', () => { if (!run) paint(); }),
+                    button('Запомнить промпт для всех', () => act('Сохраняю…', async () => { let b = t.value.trim(); for (const w of wordsOf(l).map((x) => x.replace(/[,\s]+$/, ''))) if (b.startsWith(w)) b = b.slice(w.length).replace(/^[\s,]+/, ''); await Keep.template(b); tpl = b || TEMPLATE; }))),
+                    el('div', { className: 'hint', textContent: 'Рисует выбранной моделью: эта лора и все, что включены галочкой. Подойдёт и любая готовая картинка: открой её крупно и нажми значок с портретом.' }));
+            }
+            if (busy) body.push(el('div', { className: 'hint', textContent: busy }));
+            if (bad) body.push(el('div', { className: 'error', role: 'alert', textContent: 'Не получилось: ' + bad }));
+            const had = document.activeElement === t;
+            cards.face = card('face', 'Моё превью', [], ...body); SUM.face = () => (set && set.parts.length ? pictures(set.parts.length) : 'нет'); cards.face.querySelector('.sub').textContent = SUM.face();
+            box.replaceChildren(cards.face); if (had) t.focus();
+        }
+        const urls = new Map(), urlOf = (p) => { if (!urls.has(p)) urls.set(p, Keep.url(p)); return urls.get(p); };
+        let tpl = '', was = '';
+        const read = async () => {
+            await Keep.ready; was = Keep.state();
+            if (was === 'open') { try { set = await Keep.read(l.model); tpl = tpl || await Keep.template() || TEMPLATE; } catch (e) { bad = e.message; } if (!t.value) t.value = D.prompt || (set && set.prompt) || nice()(tpl || TEMPLATE); }
+            draw();
+        };
+        const tick = setInterval(() => {                                           // окно живёт само: следит за рисованием и за паролем
+            if (!box.isConnected) { clearInterval(tick); for (const u of urls.values()) URL.revokeObjectURL(u); if (cards.face && box.contains(cards.face)) delete cards.face; return; }
+            if (Keep.state() !== was) { read(); return; }
+            const j = job(), now = shotKeys().length + '/' + (j && live.includes(j)); if (now !== seen) { seen = now; if (!busy) draw(); }
+        }, 400);
+        SUM.face = SUM.face || (() => ''); draw(); read();
+        return box;
+    }
+    function toFace(s) {                                                           // картинка на экране → превью её лоры
+        const list = (s.loras || []).filter((x) => x.model), go = (x) => {
+            const D = draftOf(x.model); D.keys = [...new Set([s.key, ...D.keys])]; D.off.delete(s.key);
+            about(U.loras.find((l) => l.model === x.model) || { model: x.model, version: x.version, name: x.name, words: [], weight: x.weight });
+        };
+        setFold('face', false);
+        if (list.length === 1) { go(list[0]); return; }
+        const d = dialog('Чьё это превью?', 'about', el('div', { className: 'dbody' }, list.map((x) => el('button', { type: 'button', className: 'btn', textContent: x.name, on: { click: () => { d.close(); go(x); } } }))));
+    }
+    function vault() {                                                             // раздел настроек «Свои превью»
+        const box = el('div', { className: 'vault' }), hint = (x) => el('div', { className: 'hint', textContent: x });
+        const word = (label, auto) => el('input', { type: 'password', autocomplete: auto, ariaLabel: label, placeholder: label, required: true });
+        const draw = async (bad = '') => {
+            await Keep.ready;
+            const st = Keep.state(), fresh1 = st === 'new', err = el('div', { className: 'error', role: 'alert', textContent: bad, hidden: !bad });
+            if (st === 'off') { box.replaceChildren(hint('Недоступно: ' + (Keep.why() || 'хранилище не отвечает')), el('button', { type: 'button', className: 'btn', textContent: 'Попробовать снова', on: { click: async () => { try { await Keep.retry(); draw(); } catch (e) { draw(e.message); } } } }), err); return; }
+            if (st === 'open') { box.replaceChildren(hint('Пароль введён, превью видны. На VPS лежат только зашифрованные файлы.'), el('button', { type: 'button', className: 'btn', textContent: 'Забыть пароль в этом браузере', on: { click: async () => { await Keep.forget(); draw(); } } })); return; }
+            const a = word(fresh1 ? 'Новый пароль, от 10 знаков' : 'Пароль', fresh1 ? 'new-password' : 'current-password'), b = fresh1 && word('Ещё раз', 'new-password');
+            const see = el('label', { className: 'check' }, el('input', { type: 'checkbox', on: { change: (e) => { for (const n of [a, b]) if (n) n.type = e.target.checked ? 'text' : 'password'; } } }), 'Показать');
+            const ok = el('button', { type: 'submit', className: 'btn', textContent: fresh1 ? 'Задать пароль' : 'Открыть' });
+            const f = el('form', { on: { submit: async (e) => {
+                e.preventDefault(); err.hidden = true;
+                const no = fresh1 && a.value.length < 10 ? 'Коротковато: нужно от 10 знаков' : b && a.value !== b.value ? 'Пароли не совпали' : '';
+                if (no) { err.textContent = no; err.hidden = false; return; }
+                ok.disabled = true; ok.textContent = 'Секунду…';
+                try { await Keep.open(a.value); draw(); } catch (x) { if (x.code === 409) await Keep.retry().catch(() => {}); draw(x.message[0].toUpperCase() + x.message.slice(1)); }
+            } } }, el('input', { type: 'text', autocomplete: 'username', value: 'sud-previews', hidden: true, readOnly: true }), a, b, el('div', { className: 'bar2' }, ok, see), err);
+            box.replaceChildren(hint(fresh1 ? 'Свои картинки для лор. Шифрует их этот браузер, VPS пароля не знает. Забудешь пароль, и превью пропадут: сразу сохрани его в Vaultwarden.' : 'Введи тот же пароль, что задавал раньше. Этот браузер запомнит ключ.'), f);
+        };
+        draw();
+        return box;
     }
     function story(model, version, text, shots) {                                  // описание и примеры картинок
         const mine = text.turn = (text.turn || 0) + 1, ok = () => text.turn === mine;
@@ -622,6 +854,7 @@
         $('empty').firstChild.textContent = run ? doing || 'Готовлю…' : 'Здесь появится картинка'; $('empty').lastElementChild.hidden = run;
         if (now) now.textContent = part ? part + '%' : '…';
         $('dl').hidden = $('full').hidden = $('info').hidden = $('prev').hidden = $('next').hidden = !s;
+        $('face').hidden = !s || Keep.state() === 'off' || !(s.loras || []).some((x) => x.model);
         $('back').hidden = !s || (!run && all.length < 2); $('back').textContent = run ? 'К превью' : 'К сетке';
         $('tiles').hidden = mode === 'grid' || !(all.length > 1 || run);
         $('tiles').title = $('tiles').ariaLabel = paneShut ? 'Показать плитку' : 'Спрятать плитку'; $('tiles').classList.toggle('on', !paneShut);
@@ -650,7 +883,7 @@
             const old = U.loras.findIndex((l) => l.model === x.model), l = lora(x, n);
             if (old >= 0) { turn(U.loras[old], false); U.loras[old] = l; } else U.loras.push(l);
             if (l.words[0]) addWord(l.words[0]);
-            save(); put('loras'); want(l);
+            unfold(l.model); save(); put('loras'); want(l);
             return `Добавил в «Лоры» с силой ${n}`;
         },
         take(text, list) {                                                         // свои прежние лоры не удаляем, а выключаем
@@ -727,6 +960,7 @@
         dialog('Настройки', 'about', el('div', { className: 'dbody' },
             el('h3', { textContent: 'Звук' }), check('Звук, когда вся очередь нарисована', P.sound, (v) => { P.sound = v; more.hidden = !v; keepP(); if (v) chime(); }), more,
             el('h3', { textContent: 'Вид' }), check('Размыть 18+ в папках и примерах', blurred(), blur),
+            el('h3', { textContent: 'Свои превью лор' }), vault(),
             el('h3', { textContent: 'Приложение' }), el('div', { id: 'inst', className: 'inst' }, ...install()),
             el('div', { className: 'hint', textContent: 'Настройки помнит этот браузер.' })));
     }
@@ -883,7 +1117,7 @@
 await past(); buttons(); show();                                           // страницу перезагрузили: запуски помнит Neo
         if (live.length) begin();
     }
-    $('dl').innerHTML = svg('down'); $('prev').innerHTML = svg('left'); $('next').innerHTML = svg('right'); theme();
+    $('dl').innerHTML = svg('down'); $('face').innerHTML = svg('face'); $('face').onclick = () => { const s = opened(); if (s) toFace(s); }; $('prev').innerHTML = svg('left'); $('next').innerHTML = svg('right'); theme();
     $('prompt').value = U.prompt; $('negative').value = U.negative;
     for (const k of ['prompt', 'negative']) {
         $(k).addEventListener('input', () => { U[k] = $(k).value; save(); if (k === 'prompt') words(); });
