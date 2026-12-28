@@ -120,6 +120,7 @@ window.Keep = (() => {
             faces.delete(model); tell();                                           // старую картинку не отзываем: она может быть ещё на экране
         },
         async template(text) { if (text === undefined) { const b = await get('template'); return b ? td.decode(b) : ''; } if (text) await put('template', te.encode(text)); else await drop('template'); },
+        raw: (what, bytes) => (bytes ? put(what, bytes) : get(what)), fresh: load,      // свой файл в том же сейфе: им пользуются вайлдкарды (wild.js)
         shrink, url, count: () => Object.keys(items).length,
     };
 })();

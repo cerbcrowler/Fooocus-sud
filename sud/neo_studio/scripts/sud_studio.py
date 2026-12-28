@@ -266,7 +266,20 @@ def parse(p):
         w, hh = num(x, "w", 0, 4096, 0, int), num(x, "h", 0, 4096, 0, int)
         if w > 0 and hh > 0:
             req.update(seed_resize_from_w=w, seed_resize_from_h=hh)
-    return req, {"model": pick(p, "model", v["models"]), "modules": [pick(p, "te", v["te"]), pick(p, "vae", v["vae"])]}, seeds, num(p, "count", 1, 32, 1, int), loras_of(p)
+    return req, {"model": pick(p, "model", v["models"]), "modules": [pick(p, "te", v["te"]), pick(p, "vae", v["vae"])]}, seeds, num(p, "count", 1, 32, 1, int), loras_of(p), texts_of(p)
+
+
+def texts_of(p):
+    """Вайлдкарды подставил браузер: свой готовый промпт каждой картинке и что в нём выпало. None = промпт один на всех."""
+    texts, picks = p.get("prompts"), p.get("picks") or []
+    if not texts:
+        return None
+    if not isinstance(texts, list) or not isinstance(picks, list) or len(texts) != num(p, "count", 1, 32, 1, int):
+        raise Bad("промптов прислано не столько, сколько картинок")
+    texts = [str(x).strip()[:20000] for x in texts]
+    if not all(texts):
+        raise Bad("после подстановки промпт вышел пустым")
+    return [(x, [str(y)[:300] for y in (picks[i] if i < len(picks) and isinstance(picks[i], list) else [])[:30]]) for i, x in enumerate(texts)]
 
 
 def loras_of(p):
@@ -434,12 +447,11 @@ def run(t):
     from modules.call_queue import queue_lock
     from modules_forge import main_thread
     global saved
-    req, what, seeds, count, loras = t["job"]
+    req, what, seeds, count, loras, texts = t["job"]
     tags = bring(t, loras)
     if tags is None or not all(bring_file(t, m) for m in what["modules"]):
         return
-    if tags:
-        req = {**req, "prompt": req["prompt"] + " " + "".join(f"<lora:{stem}:{x['weight']:g}>" for stem, x in tags)}
+    tail = " " + "".join(f"<lora:{stem}:{x['weight']:g}>" for stem, x in tags) if tags else ""
     for i in range(count):
         if t["stop"]:
             break
@@ -454,7 +466,7 @@ def run(t):
             t.update(n=i, title="Готовлю модель…", skip=False, drawing=True, shown=-1)
             saved, began = "", time.time()
             try:
-                got = main_thread.run_and_wait_result(draw, {**req, "seed": seed, "subseed": sub, "subseed_strength": seeds["strength"]}, what)
+                got = main_thread.run_and_wait_result(draw, {**req, "prompt": (texts[i][0] if texts else req["prompt"]) + tail, "seed": seed, "subseed": sub, "subseed_strength": seeds["strength"]}, what)
             finally:
                 t["drawing"] = False
             name = saved
@@ -466,7 +478,8 @@ def run(t):
             continue
         key, ext, name, size = store(got, name)
         t["images"].append({"key": key, "w": size[0], "h": size[1], "file": f"{name}.{ext}", "seed": seed, "subseed": sub if vary else None, "seconds": round(time.time() - began, 1), "vae": what["modules"][1],
-                            "loras": [{"name": x["name"], "weight": x["weight"], "model": x["model"], "version": x["version"]} for _, x in tags]})
+                            "loras": [{"name": x["name"], "weight": x["weight"], "model": x["model"], "version": x["version"]} for _, x in tags],
+                            **({"prompt": texts[i][0], "picks": texts[i][1]} if texts else {})})
 
 
 def worker():
@@ -611,7 +624,7 @@ def on_app(_, app: FastAPI):
         col = {"collections.js": "javascript/sud_collections.js", "collections.css": "style.css"}.get(name)      # вкладка «Мои коллекции»: код один на оба места
         if col and getattr(shared, "sudcol", None):
             return FileResponse(os.path.join(shared.sudcol.home, col), headers={"Cache-Control": "no-cache"})
-        if name not in ("app.js", "keep.js", "app.css", *ICONS):
+        if name not in ("app.js", "keep.js", "wild.js", "app.css", *ICONS):
             return JSONResponse({"error": "нет такого файла"}, 404)
         return FileResponse(os.path.join(WEB, name), headers={"Cache-Control": "no-cache"})
 
