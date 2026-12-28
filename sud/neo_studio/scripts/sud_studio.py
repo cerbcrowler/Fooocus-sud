@@ -6,6 +6,7 @@ import base64
 import contextlib
 import datetime
 import hashlib
+import importlib.util
 import io
 import os
 import queue
@@ -18,7 +19,7 @@ import threading
 import time
 import uuid
 
-from fastapi import Body, FastAPI, Header
+from fastapi import Body, FastAPI, Header, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from modules import script_callbacks, sd_samplers, sd_schedulers, shared
@@ -239,6 +240,8 @@ def parse(p):
     """Настройки страницы → запрос txt2img (без сида) + что ставить в модель + сиды."""
     v = view()
     prompt = str(p.get("prompt") or "").strip()
+    if not prompt and p.get("up"):
+        prompt = "detailed high quality photo"
     if not prompt:
         raise Bad("напиши, что нарисовать")
     if not v["models"]:
@@ -257,8 +260,12 @@ def parse(p):
                    hr_second_pass_steps=num(h, "steps", 0, 150, 0, int), hr_cfg=num(h, "cfg", 1, 30, 1), hr_distilled_cfg=num(h, "shift", 0.1, 24, 1.15),
                    hr_resize_x=num(h, "w", 0, 4096, 0, int) // 16 * 16, hr_resize_y=num(h, "h", 0, 4096, 0, int) // 16 * 16,
                    hr_sampler_name=pick(h, "sampler", v["samplers"], True) or None, hr_scheduler=pick(h, "scheduler", v["schedulers"], True) or None)
+    if p.get("up"):
+        for k in [k for k in req if k.startswith("hr_") or k in ("enable_hr", "denoising_strength")]:
+            del req[k]
+        req.update(up_of(p["up"]))
     seeds = {"seed": seed_of(p, "seed"), "subseed": -1, "strength": 0.0}
-    x = p.get("extra") or {}
+    x = {} if p.get("up") else p.get("extra") or {}
     if x.get("on"):
         seeds["strength"] = num(x, "strength", 0, 1, 0)
         if seeds["strength"] > 0:
@@ -267,6 +274,245 @@ def parse(p):
         if w > 0 and hh > 0:
             req.update(seed_resize_from_w=w, seed_resize_from_h=hh)
     return req, {"model": pick(p, "model", v["models"]), "modules": [pick(p, "te", v["te"]), pick(p, "vae", v["vae"])]}, seeds, num(p, "count", 1, 32, 1, int), loras_of(p), texts_of(p)
+
+
+# ───── улучшить готовую картинку (i2i) ─────
+sources: dict[str, dict] = {}                 # что загрузили: лежит на диске пода и пропадает вместе с ним
+
+
+def tidy(text):
+    """Старый промпт SDXL → обычный текст: без <lora:…> и весов, Krea 2 прочла бы их буквально."""
+    text = re.sub(r"<(?:lora|lyco|hypernet):[^>]*>", "", str(text or "")).replace("\\(", "(").replace("\\)", ")")
+    for _ in range(4):
+        text = re.sub(r"\(([^()]*?)(?::\s*[\d.]+)?\)", r"\1", text)
+    return re.sub(r"\s+", " ", re.sub(r"(?:\s*,)+", ",", text)).strip(" ,")[:4000]
+
+
+def old_prompt(im):
+    """Промпт, с которым картинку рисовали: пишут его и Neo с A1111, и Fooocus."""
+    import json
+    from modules import images
+    try:
+        info = images.read_info_from_image(im)[0]
+        if not info:
+            return ""
+        with contextlib.suppress(ValueError):
+            d = json.loads(info)                  # Fooocus
+            return tidy(d.get("prompt") or d.get("Prompt")) if isinstance(d, dict) else ""
+        return tidy(re.split(r"\n\s*(?:Negative prompt:|Steps:)", "\n" + info)[0]) if re.search(r"Steps: \d+", info) else ""
+    except Exception:                         # чужие данные бывают любыми, картинке это не мешает
+        return ""
+
+
+def take(data):
+    """Картинка со страницы → источник: повёрнута как надо, без прозрачности."""
+    from PIL import Image, ImageOps
+    try:
+        im = Image.open(io.BytesIO(data))
+        if im.width * im.height > 50_000_000:
+            raise Bad("картинка слишком большая, нужно до 50 мегапикселей")
+        text = old_prompt(im)
+        im = ImageOps.exif_transpose(im)
+        if im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info:
+            im = im.convert("RGBA")
+            im = Image.alpha_composite(Image.new("RGBA", im.size, "white"), im)
+        im = im.convert("RGB")
+    except Bad:
+        raise
+    except Exception:
+        raise Bad("это не картинка или файл повреждён: подойдут PNG, JPG и WebP") from None
+    if min(im.size) < 64:
+        raise Bad("картинка слишком маленькая")
+    os.makedirs(OUT, exist_ok=True)
+    key = uuid.uuid4().hex
+    path = os.path.join(OUT, f"src-{key}.png")
+    im.save(path, "PNG", compress_level=1)
+    with lock:
+        sources[key] = {"path": path, "w": im.width, "h": im.height}
+        old = [sources.pop(k) for k in list(sources)[:-20]]
+    for x in old:
+        with contextlib.suppress(OSError):
+            os.remove(x["path"])
+    return {"key": key, "w": im.width, "h": im.height, "prompt": text}
+
+
+def source(key):
+    s = sources.get(str(key))
+    if not s or not os.path.isfile(s["path"]):
+        raise Bad("исходной картинки уже нет на поде, загрузи её ещё раз")
+    return s
+
+
+def up_of(u):
+    """Что сделать с готовой картинкой → размер результата и план для draw()."""
+    if not isinstance(u, dict):
+        raise Bad("странные настройки улучшения")
+    s, fit = source(u.get("source")), str(u.get("fit") or "x")
+    if fit == "x":
+        k = num(u, "scale", 0.5, 4, 1.5)
+        w, h = s["w"] * k, s["h"] * k
+    elif fit in ("in", "crop", "pad"):
+        w, h = num(u, "w", 256, 4096, 1024, int), num(u, "h", 256, 4096, 1024, int)
+        if fit == "in":                       # вписать: пропорции картинки, рамка только предел
+            k = min(w / s["w"], h / s["h"])
+            w, h = s["w"] * k, s["h"] * k
+    else:
+        raise Bad("странный способ подогнать размер")
+    w, h = (max(256, round(x / 16) * 16) for x in (w, h))
+    if max(w, h) > 4096:
+        raise Bad(f"выйдет {w}×{h}, это слишком много: выбери размер поменьше")
+    brush = None
+    if u.get("mask"):
+        try:
+            brush = base64.b64decode(str(u["mask"]).split(",")[-1][:8_000_000], validate=True)
+        except ValueError:
+            raise Bad("закрашенное место не дошло, закрась ещё раз") from None
+    return {"width": w, "height": h, "up": {"path": s["path"], "pad": fit == "pad", "brush": brush, "denoise": num(u, "denoise", 0.05, 1, 0.25), "paint": num(u, "paint", 0.05, 1, 0.6)}}
+
+
+def canvas(req):
+    """Исходник на холсте нужного размера, маска новых полей и маска кисти. Пары точек по краям не жалеем, чтобы ничего не сплющить."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter, ImageOps
+    u, size = req["up"], (req["width"], req["height"])
+    with Image.open(u["path"]) as im:
+        im = im.convert("RGB")
+    brush = None
+    if u["brush"]:
+        try:
+            with Image.open(io.BytesIO(u["brush"])) as m:
+                brush = m.convert("RGBA").getchannel("A").resize(im.size, Image.BILINEAR).point(lambda x: 255 if x > 100 else 0)
+        except Exception:
+            raise Bad("закрашенное место не прочиталось, закрась ещё раз") from None
+    if not u["pad"]:
+        im = ImageOps.fit(im, size, Image.LANCZOS)
+        brush = brush and ImageOps.fit(brush, size, Image.NEAREST)
+        return im, None, brush if brush and brush.getbbox() else None
+    k = min(size[0] / im.width, size[1] / im.height)
+    w, h = min(size[0], round(im.width * k)), min(size[1], round(im.height * k))
+    x, y = (size[0] - w) // 2, (size[1] - h) // 2
+    small = im.resize((w, h), Image.LANCZOS)
+    if brush:
+        full = Image.new("L", size, 0)
+        full.paste(brush.resize((w, h), Image.NEAREST), (x, y))
+        brush = full if full.getbbox() else None
+    if max(size[0] - w, size[1] - h) < 16:    # пропорции почти те же, дорисовывать нечего
+        return ImageOps.fit(im, size, Image.LANCZOS), None, brush
+    # новые поля: зеркало краёв, сильно размытое. Это только подсказка по цвету, рисовать их будет модель
+    wide = np.pad(np.asarray(small), ((y, size[1] - h - y), (x, size[0] - w - x), (0, 0)), mode="symmetric")
+    full = Image.fromarray(wide).filter(ImageFilter.GaussianBlur(max(size) / 28))
+    full.paste(small, (x, y))
+    lap = max(16, round(max(size) / 64))      # чуть залезаем на саму картинку, чтобы не было шва
+    border = Image.new("L", size, 255)
+    ImageDraw.Draw(border).rectangle((x + (lap if x else 0), y + (lap if y else 0), x + w - 1 - (lap if x + w < size[0] else 0), y + h - 1 - (lap if y + h < size[1] else 0)), fill=0)
+    return full, border, brush
+
+
+def zone(brush):
+    """В каком размере рисовать закрашенное место: мелочь (рука, лицо) рисуем крупно, потом Neo ужмёт её обратно."""
+    x1, y1, x2, y2 = brush.getbbox()
+    pad = int(min(256, max(48, 0.35 * max(x2 - x1, y2 - y1))))
+    w, h = min(brush.width, x2 + pad) - max(0, x1 - pad), min(brush.height, y2 + pad) - max(0, y1 - pad)
+    r = min(2.0, max(0.5, w / h))
+    area = min(2.4e6, max(1024 * 1024, w * h))
+    return pad, max(256, round((area * r) ** 0.5 / 16) * 16), max(256, round((area / r) ** 0.5 / 16) * 16)
+
+
+def improve(api, models, req):
+    """Дорисовать поля → улучшить целиком или перерисовать закрашенное. Промежуточное на диск не пишем."""
+    from PIL import Image
+    u, halt = req["up"], req["halt"]
+    base = {k: x for k, x in req.items() if k not in ("up", "halt")}
+    # шаги делаем все: иначе при denoise 0,2 из восьми остался бы один. Neo вернёт настройку, только если она записана
+    shared.opts.data.setdefault("img2img_fix_steps", False)
+    base.update(resize_mode=0, override_settings={"img2img_fix_steps": True})
+    im, border, brush = canvas(req)
+    u["before"] = im
+    if border:
+        u["phase"] = "Дорисовываю края"
+        r = api.img2imgapi(models.StableDiffusionImg2ImgProcessingAPI(**{**base, "init_images": [b64(im)], "mask": b64(border), "denoising_strength": 0.9, "inpainting_fill": 1,
+                                                                         "inpaint_full_res": False, "mask_blur": max(4, round(max(im.size) / 160)), "save_images": False}))
+        if halt() or not r.images:
+            return r
+        im = Image.open(io.BytesIO(base64.b64decode(r.images[0]))).convert("RGB")
+    if brush:
+        pad, w, h = zone(brush)
+        u["phase"] = "Перерисовываю закрашенное"
+        extra = {"mask": b64(brush), "denoising_strength": u["paint"], "inpainting_fill": 1, "inpaint_full_res": True, "inpaint_full_res_padding": pad, "mask_blur": max(4, round(max(im.size) / 200)), "width": w, "height": h}
+    else:
+        u["phase"] = "Улучшаю"
+        extra = {"denoising_strength": u["denoise"]}
+    return api.img2imgapi(models.StableDiffusionImg2ImgProcessingAPI(**{**base, "init_images": [b64(im)], **extra}))
+
+
+def b64(im):
+    b = io.BytesIO()
+    im.save(b, "PNG", compress_level=1)
+    return base64.b64encode(b.getvalue()).decode()
+
+
+NO = re.compile(r"^\W*(i['’]?m (sorry|unable|not able)|i (can(['’]t|not)|won['’]t)|sorry\b|as an ai)", re.I)
+
+
+def ask(p):
+    """«Описать картинку»: встаёт в ту же очередь, что и рисование."""
+    v = view()
+    s = source(p.get("source"))
+    t = {"id": uuid.uuid4().hex, "ask": s["path"], "what": {"model": pick(p, "model", v["models"]), "modules": [pick(p, "te", v["te"]), pick(p, "vae", v["vae"])]},
+         "title": "В очереди…", "text": "", "error": "", "done": False, "stop": False}
+    with lock:
+        asks[t["id"]] = t
+        for k in [k for k, x in asks.items() if x["done"]][:-20]:
+            del asks[k]
+    line.put(t["id"])
+    return {"id": t["id"]}
+
+
+def read(t):
+    """Выполняется в главном потоке Neo, как и рисование."""
+    try:
+        from PIL import Image
+        from modules import sd_models
+        from modules_forge import main_entry
+        preset = getattr(shared.opts, "forge_preset", None)
+        main_entry.checkpoint_change(t["what"]["model"], preset)
+        main_entry.modules_change(t["what"]["modules"], preset)
+        sd_models.forge_model_reload()
+        if not hasattr(shared.sd_model, "text_processing_engine_qwen"):
+            raise Bad("описывать картинки умеет только Krea 2, выбери её чекпоинт")
+        spec = importlib.util.spec_from_file_location("sud_see", os.path.join(os.path.dirname(WEB), "see.py"))
+        see = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(see)
+        def say(n):
+            t["title"] = f"Описываю: {n} слов" if n else "Рассматриваю…"
+        with Image.open(t["ask"]) as im:
+            return see.describe(shared.sd_model, im, stop=lambda: t["stop"], say=say)
+    except Exception as e:
+        return e
+
+
+def run_ask(t):
+    from modules.call_queue import queue_lock
+    from modules_forge import main_thread
+    if not all(bring_file(t, m) for m in t["what"]["modules"]):
+        return
+    t["title"] = "Neo занят, жду…"
+    with queue_lock:
+        if t["stop"]:
+            return
+        t["title"] = "Готовлю модель…"
+        if DEMO:
+            time.sleep(1.5)
+            got = "TRAINER: a young woman with long dark hair in a red silk dress, soft smile, standing by a window, warm evening light, photo"
+        else:
+            got = main_thread.run_and_wait_result(read, t)
+    if isinstance(got, Exception):
+        raise got
+    if t["stop"]:
+        return
+    if not got or NO.match(got):
+        raise Bad("этот энкодер отказался описывать картинку: выбери в карточке «Модель» энкодер Heretic или напиши сам")
+    t["text"] = got
 
 
 def texts_of(p):
@@ -379,6 +625,7 @@ def bring_file(t, name):
 # ───── очередь ─────
 lock = threading.Lock()
 tasks: dict[str, dict] = {}
+asks: dict[str, dict] = {}                    # «Описать картинку»
 files: dict[str, str] = {}
 line: "queue.Queue[str]" = queue.Queue()
 engine = None                                 # API самого Neo: берём готовый путь txt2img вместо своего
@@ -405,13 +652,16 @@ def draw(req, what):
             main_entry.checkpoint_change(what["model"], preset)
             main_entry.modules_change(what["modules"], preset)
         api = neo_api()
-        r = api.text2imgapi(models.StableDiffusionTxt2ImgProcessingAPI(**req))
+        if "up" in req:
+            r = improve(api, models, req)
+        else:
+            r = api.text2imgapi(models.StableDiffusionTxt2ImgProcessingAPI(**req))
         return base64.b64decode(r.images[0]) if r.images else None
     except Exception as e:                    # иначе Neo проглотит ошибку, а страница будет ждать вечно
         return e
 
 
-def store(data, name):
+def store(data, name, before=None):
     os.makedirs(OUT, exist_ok=True)
     ext = "png" if data[:4] == b"\x89PNG" else "webp" if data[8:12] == b"WEBP" else "jpg"
     key = uuid.uuid4().hex
@@ -424,11 +674,13 @@ def store(data, name):
         im = im.convert("RGB")
         im.thumbnail((768, 768))
         im.save(path + ".t.jpg", "JPEG", quality=84)
+    if before:                                # для шторки «до / после»
+        before.save(path + ".b.jpg", "JPEG", quality=92)
     with lock:
         files[key] = path
         old = [files.pop(k) for k in list(files)[:-KEEP]]
     for f in old:
-        for x in (f, f + ".t.jpg"):
+        for x in (f, f + ".t.jpg", f + ".b.jpg"):
             with contextlib.suppress(OSError):
                 os.remove(x)
     return key, ext, name or new_name(), size
@@ -466,7 +718,8 @@ def run(t):
             t.update(n=i, title="Готовлю модель…", skip=False, drawing=True, shown=-1)
             saved, began = "", time.time()
             try:
-                got = main_thread.run_and_wait_result(draw, {**req, "prompt": (texts[i][0] if texts else req["prompt"]) + tail, "seed": seed, "subseed": sub, "subseed_strength": seeds["strength"]}, what)
+                got = main_thread.run_and_wait_result(draw, {**req, "prompt": (texts[i][0] if texts else req["prompt"]) + tail, "seed": seed, "subseed": sub, "subseed_strength": seeds["strength"],
+                                                                 **({"halt": lambda: t["stop"] or t["skip"]} if "up" in req else {})}, what)
             finally:
                 t["drawing"] = False
             name = saved
@@ -476,20 +729,22 @@ def run(t):
         t["warn"] = "; ".join(f"лора «{x['name']}» не подключилась: {str(failed[stem])[:120]}" for stem, x in tags if stem in failed)
         if t["stop"] or t["skip"] or not got:   # недорисованное не показываем
             continue
-        key, ext, name, size = store(got, name)
+        key, ext, name, size = store(got, name, req["up"].get("before") if "up" in req else None)
         t["images"].append({"key": key, "w": size[0], "h": size[1], "file": f"{name}.{ext}", "seed": seed, "subseed": sub if vary else None, "seconds": round(time.time() - began, 1), "vae": what["modules"][1],
                             "loras": [{"name": x["name"], "weight": x["weight"], "model": x["model"], "version": x["version"]} for _, x in tags],
+                            **({"up": req["up"]["paint" if req["up"]["brush"] else "denoise"], "how": "кисть" if req["up"]["brush"] else "улучшение"} if "up" in req else {}),
                             **({"prompt": texts[i][0], "picks": texts[i][1]} if texts else {})})
 
 
 def worker():
     while True:
-        t = tasks.get(line.get())
+        k = line.get()
+        t = tasks.get(k) or asks.get(k)
         if not t:
             continue
         try:
             if not t["stop"]:
-                run(t)
+                (run_ask if "ask" in t else run)(t)
         except Exception as e:
             if not isinstance(e, Bad):
                 from modules import errors
@@ -539,7 +794,8 @@ def progress(t, seen):
     if steps > 0 and (step > 0 or st.job_no > 0):
         part = min((st.job_no + min(step / steps, 1)) / jobs, 1)
         out["percent"], out["part"] = round(100 * (t["n"] + part) / t["count"]), round(100 * part)
-        out["title"] = ("Hires Fix, " if jobs > 1 and st.job_no > 0 else "") + f"шаг {min(step, steps)} из {steps}"
+        up = t["job"][0].get("up") or {}
+        out["title"] = (up["phase"] + ", " if up.get("phase") else "") + ("Hires Fix, " if jobs > 1 and st.job_no > 0 else "") + f"шаг {min(step, steps)} из {steps}"
         with look:
             if st.current_latent is not None:
                 st.set_current_image()
@@ -558,6 +814,25 @@ def fake_images(p):
     from modules.processing import Processed
     st, rnd = shared.state, random.Random(f"{p.seed}/{p.subseed}/{p.subseed_strength}")
     w, h = p.width, p.height
+    if getattr(p, "init_images", None):       # улучшение: та же картинка, чуть резче и ярче
+        from PIL import ImageEnhance
+        src = p.init_images[0].convert("RGB")
+        img = ImageEnhance.Color(src.filter(ImageFilter.UnsharpMask(3, 160))).enhance(1.35)
+        if p.image_mask:                      # маска: меняется только она
+            m = p.image_mask.convert("L")
+            img = Image.composite(Image.blend(img, Image.new("RGB", img.size, "#b16286"), 0.6), src, m)
+        st.job_count, st.job_no, st.sampling_steps = 1, 0, p.steps
+        for s in range(p.steps):
+            if st.interrupted:
+                return Processed(p, [])
+            time.sleep(0.25)
+            st.sampling_step = s + 1
+        d = ImageDraw.Draw(img)
+        d.text((20, 20), f"TRAINER {img.width}x{img.height} draw {w}x{h} denoise {p.denoising_strength} steps {p.steps}", fill="white", stroke_width=2, stroke_fill="black", font_size=max(16, w // 40))
+        from modules import images
+        if not p.do_not_save_samples:
+            images.save_image(img, p.outpath_samples, "", p.seed, p.prompt, shared.opts.samples_format, info="trainer", p=p)
+        return Processed(p, [img], p.seed, "")
     if p.enable_hr:
         p.calculate_target_resolution()
         w, h = p.hr_upscale_to_x, p.hr_upscale_to_y
@@ -673,13 +948,41 @@ def on_app(_, app: FastAPI):
             return JSONResponse({"error": "картинки уже нет"}, 404)
         return FileResponse(path + ".t.jpg", headers={"Cache-Control": "private, max-age=86400"})
 
+    @app.post("/sud/api/source")
+    async def _source(q: Request, x_sud: str = Header("")):
+        from starlette.concurrency import run_in_threadpool
+        if not x_sud:
+            return guard(dict, x_sud)
+        data = bytearray()
+        async for part in q.stream():
+            data += part
+            if len(data) > 60 << 20:
+                return JSONResponse({"error": "файл больше 60 МБ"}, 400)
+        return await run_in_threadpool(guard, lambda: take(bytes(data)), x_sud)
+
+    @app.post("/sud/api/describe")
+    def _describe(p: dict = Body(...), x_sud: str = Header("")):
+        return guard(lambda: ask(p), x_sud)
+
+    @app.get("/sud/api/describe/{tid}")
+    def _described(tid: str):
+        t = asks.get(tid)
+        return JSONResponse({k: t[k] for k in ("title", "text", "error", "done")}) if t else JSONResponse({"error": "Neo перезапускался, начни заново"}, 404)
+
+    @app.get("/sud/api/before/{key}")
+    def _before(key: str):
+        path = files.get(key)
+        if not path or not os.path.isfile(path + ".b.jpg"):
+            return JSONResponse({"error": "картинки уже нет"}, 404)
+        return FileResponse(path + ".b.jpg", headers={"Cache-Control": "private, max-age=86400"})
+
     @app.post("/sud/api/stop")
     def _stop(id: str = Body(...), skip: bool = Body(False), x_sud: str = Header("")):
         def go():
-            t = tasks.get(id)
+            t = tasks.get(id) or asks.get(id)
             if t and not t["done"]:
                 t["skip" if skip else "stop"] = True
-                if t["drawing"]:              # чужое рисование из обычной вкладки не трогаем
+                if t.get("drawing"):          # чужое рисование из обычной вкладки не трогаем
                     shared.state.interrupt()
             return {"ok": True}
         return guard(go, x_sud)

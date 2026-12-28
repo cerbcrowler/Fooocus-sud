@@ -31,6 +31,8 @@
         info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
         face: '<path d="M16 5h6M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><circle cx="12" cy="10" r="3"/><path d="M6.5 21a5.5 5.5 0 0 1 11 0"/>',
         star: '<path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.1-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z"/>',
+        wand: '<path d="m21.6 3.6-1.2-1.2a1.2 1.2 0 0 0-1.8 0L2.4 18.6a1.2 1.2 0 0 0 0 1.8l1.2 1.2a1.2 1.2 0 0 0 1.8 0L21.6 5.4a1.2 1.2 0 0 0 0-1.8M14 7l3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9"/>', cmp: '<path d="M12 3v18M8 8l-4 4 4 4M16 8l4 4-4 4"/>',
+        brush: '<path d="m14.6 17.9-10.7-2.9M18.4 2.6a1 1 0 0 1 3 3l-5 5-3-3zM9 8c-1.8 2.7-4 3.500-6.600 4a.5.5 0 0 0-.3.8l7.300 8.900a1 1 0 0 0 1.200.2C12.200 20.700 15 17 15 14"/>', undo: '<path d="M9 14 4 9l5-5M4 9h10.500a5.500 5.500 0 0 1 0 11H11"/>',
         dice3: '<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>', file: '<path d="M12 13V3M7 8l5-5 5 5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>',
         chev: '<path d="m6 9 6 6 6-6"/>',
         eyeoff: '<path d="M10.7 5.1a10.7 10.7 0 0 1 11.2 6.6 1 1 0 0 1 0 .7 10.8 10.8 0 0 1-1.4 2.5M14.1 14.2a3 3 0 0 1-4.3-4.3"/><path d="M17.5 17.5a10.8 10.8 0 0 1-15.4-5.2 1 1 0 0 1 0-.7 10.8 10.8 0 0 1 4.4-5.1M2 2l20 20"/>',
@@ -90,7 +92,7 @@
     }
     const fit = (v, lo, hi, step) => { const k = Math.round(1 / Math.min(step, 1)); return Math.min(hi, Math.max(lo, Math.round(Math.round(v / step) * step * k) / k)); };
     function slide(o, key, label, lo, hi, step, then) {                            // ползунок и поле для точного числа
-        const id = 'f-' + (o === U ? '' : o === U.hr ? 'hr-' : 'ex-') + key;
+        const id = 'f-' + (o === U ? '' : o === U.hr ? 'hr-' : o === upSet ? 'up-' : 'ex-') + key;
         const set = (v, keep) => { o[key] = v; a.value = v; if (!keep) b.value = v; save(); if (then) then(); };
         const a = el('input', { type: 'range', min: lo, max: hi, step, id, on: { input: () => set(Number(a.value)) } });
         const b = el('input', { type: 'number', min: lo, max: hi, step, inputMode: 'decimal', ariaLabel: label, on: {
@@ -120,6 +122,7 @@
         sampling: () => `${U.sampler} · ${U.scheduler} · ${U.steps} · CFG ${U.cfg}`,
         size: () => `${U.width}×${U.height}`,
         seed: () => `×${U.count} · ${U.seed === -1 ? 'случайный' : U.seed}`,
+        up: () => (up.src ? `${up.src.w}×${up.src.h} → ${upTo().join('×')}` : 'старая картинка → чище и крупнее'),
         wild: () => { const n = Wild.list().length, k = Wild.list().filter(inPrompt).length; return n ? `${n}${k ? ` · ${k} вкл` : ''}` : 'нет'; },
         disk: () => (stock ? `${stock.items.length} · ${size(stock.items.reduce((a, x) => a + x.mb, 0))} · свободно ${stock.free_gb} ГБ` : ''),
         hires: () => (U.hr.on ? 'итог ' + total() : 'выключен'),
@@ -151,6 +154,36 @@
                 el('div', { className: 'bar2' }, el('button', { type: 'button', className: 'btn', innerHTML: svg('dice3') + 'Примерить', title: 'Показать, что получится, не рисуя', on: { click: wildTry } }), list.length > 0 && el('button', { type: 'button', className: 'btn', textContent: 'Скачать все', title: 'Одним файлом, про запас. Загружается той же стрелкой', on: { click: () => giveFile(`wildcards-${new Date().toLocaleDateString('sv')}.json`, Wild.backup()) } })),
                 wildSeen && el('div', { className: 'wtry', textContent: wildSeen }),
                 list.length > 0 && st !== 'ok' && el('div', { className: 'hint' }, st === 'err' ? 'Общее хранилище не ответило: ' + Wild.why() + '. Списки пока только в этом браузере. ' : 'Списки только в этом браузере. С паролем от превью они появятся на всех устройствах. ', el('button', { type: 'button', className: 'btn', textContent: st === 'err' ? 'Ещё раз' : 'Ввести пароль', on: { click: () => (st === 'err' ? Wild.sync() : settings()) } })));
+        },
+        up() {
+            const s = up.src, u = upSet;
+            const pickFile = () => { const i = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', on: { change: () => i.files[0] && upTake(i.files[0], i.files[0].name) } }); i.click(); };
+            const say = up.say && el('div', { className: 'hint wsay', role: 'status', textContent: up.say });
+            if (!s) return card('up', 'Улучшить картинку', [], el('button', { type: 'button', className: 'upin', innerHTML: svg('file'), on: { click: pickFile } }, el('span', { textContent: 'Перетащи сюда старую картинку или нажми' })), say);
+            const how = up.mask ? 'paint' : 'denoise', again = () => { upKeep(); put('up'); };
+            const mark = () => { for (const [v, b] of kits) { b.classList.toggle('on', u[how] === v); b.ariaPressed = u[how] === v; } };
+            const kits = (up.mask ? [['Бережно', 0.4], ['Заметно', 0.6], ['Сильно', 0.8]] : [['Бережно', 0.2], ['Заметно', 0.4], ['Сильно', 0.6]]).map(([t, v]) => [v, el('button', { type: 'button', className: 'pill', textContent: t, on: { click: () => { u[how] = v; again(); } } })]);
+            const big = [1, 1.5, 2].map((v) => el('button', { type: 'button', className: 'pill' + (u.scale === v ? ' on' : ''), ariaPressed: u.scale === v, textContent: '×' + String(v).replace('.', ','), on: { click: () => { u.scale = v; again(); } } }));
+            const fits = [['x', 'В X раз'], ['in', 'Вписать'], ['crop', 'Обрезать'], ['pad', 'Дорисовать края']].map(([v, t]) => el('button', { type: 'button', className: 'pill' + (u.fit === v ? ' on' : ''), ariaPressed: u.fit === v, textContent: t, on: { click: () => { u.fit = v; again(); } } }));
+            const list = sizes.map((x) => x.join('×')), cur = `${u.w}×${u.h}`, pickSize = el('select', { ariaLabel: 'Размер из списка', on: { change: () => { [u.w, u.h] = pickSize.value.split('×').map(Number); again(); } } }, (list.includes(cur) ? list : [cur, ...list]).map((x) => el('option', { value: x, textContent: x }))); pickSize.value = cur;
+            const text = el('textarea', { rows: 4, value: up.text, placeholder: 'Что на картинке? Можно пусто, но с описанием выходит точнее', on: { input: () => { up.text = text.value; } } });
+            const [w, h] = upTo(), on = U.loras.filter((l) => l.on && l.weight);
+            mark();
+            return card('up', 'Улучшить картинку', [icon('x', 'Убрать картинку', () => { up.src = null; up.say = ''; up.no++; put('up'); })],
+                el('div', { className: 'upsrc' }, el('button', { type: 'button', className: 'upth', title: 'Закрасить место', on: { click: paint } }, el('img', { src: s.url, alt: 'Исходная картинка' }), up.mask && el('img', { src: up.mask, alt: '', className: 'tint' })), el('div', {}, el('b', { textContent: s.name }), el('small', { textContent: `${s.w}×${s.h} → ${w}×${h}` }), el('button', { type: 'button', className: 'btn', textContent: 'Другая', on: { click: pickFile } }))),
+                say,
+                el('div', { className: 'bar2' }, el('button', { type: 'button', className: 'btn' + (up.mask ? ' go1' : ''), innerHTML: svg('brush') + (up.mask ? 'Изменить закрашенное' : 'Закрасить место'), title: 'Перерисуется только закрашенное: рука, лицо, фон', on: { click: paint } }), up.mask && el('button', { type: 'button', className: 'btn', textContent: 'Стереть', on: { click: () => { up.strokes = []; up.mask = ''; put('up'); } } })),
+                field(up.mask ? 'Что должно быть на закрашенном месте' : 'Что на картинке', text),
+                el('div', { className: 'bar2' }, el('button', { type: 'button', className: 'btn', innerHTML: svg('face') + (up.ask ? 'Стоп' : 'Описать картинку'), title: 'Krea 2 посмотрит на картинку и сама напишет промпт', on: { click: upAsk } }), s.old && s.old !== up.text && el('button', { type: 'button', className: 'btn', textContent: 'Промпт из файла', on: { click: () => { up.text = s.old; up.say = ''; put('up'); } } })),
+                el('div', { className: 'pills' }, el('span', { className: 'hint', textContent: 'Сколько менять' }), kits.map((k) => k[1])), slide(u, how, 'Denoise', 0.05, 1, 0.01, () => { mark(); upKeep(); }),
+                up.mask && el('div', { className: 'hint', textContent: 'Перерисуется только закрашенное, остальное останется как есть.' }),
+                el('div', { className: 'pills' }, el('span', { className: 'hint', textContent: 'Размер' }), fits),
+                ...(u.fit === 'x' ? [el('div', { className: 'pills' }, big), slide(u, 'scale', 'Во сколько', 0.5, 4, 0.05, () => { upKeep(); const n = cards.up.querySelector('.upsrc small'); if (n) n.textContent = `${s.w}×${s.h} → ${upTo().join('×')}`; })]
+                    : [field('Из списка', pickSize), el('div', { className: 'line' }, whole(u, 'w', 'Ширина', 256, 4096, 16, again), icon('swap', 'Поменять местами', () => { [u.w, u.h] = [u.h, u.w]; again(); }), whole(u, 'h', 'Высота', 256, 4096, 16, again)),
+                        el('div', { className: 'hint', textContent: { in: 'Картинка целиком, пропорции свои. Размер это предел.', crop: 'Заполнит размер целиком, лишнее по краям срежет поровну.', pad: 'Картинка целиком, а пустые поля вокруг дорисует. Идёт в два захода, дольше обычного.' }[u.fit] })]),
+                w * h > 4.2e6 && el('div', { className: 'hint', textContent: 'Размер большой: может рисовать долго или не хватить видеопамяти.' }),
+                el('div', { className: 'hint', textContent: 'Модель, VAE и шаги те же, что выбраны выше. ' + (on.length ? 'Включённые лоры участвуют: ' + on.map((l) => l.name).join(', ') + '.' : 'Лоры не включены.') }),
+                el('button', { type: 'button', className: 'gen upgo', textContent: 'Улучшить', on: { click: (e) => upGo(e.currentTarget) } }));
         },
         sampling() {
             const same = (p) => ['steps', 'cfg', 'shift'].every((k) => U[k] === p[k]);
@@ -877,6 +910,7 @@
         if (now) now.textContent = part ? part + '%' : '…';
         $('dl').hidden = $('full').hidden = $('info').hidden = $('prev').hidden = $('next').hidden = !s;
         $('face').hidden = !s || Keep.state() === 'off' || !(s.loras || []).some((x) => x.model);
+        $('imp').hidden = !s; $('cmp').hidden = !s || !s.up;
         $('back').hidden = !s || (!run && all.length < 2); $('back').textContent = run ? 'К превью' : 'К сетке';
         $('tiles').hidden = mode === 'grid' || !(all.length > 1 || run);
         $('tiles').title = $('tiles').ariaLabel = paneShut ? 'Показать плитку' : 'Спрятать плитку'; $('tiles').classList.toggle('on', !paneShut);
@@ -885,7 +919,7 @@
         const i = all.indexOf(s), r = flow().find((x) => x.images.includes(s)), m = r.images.indexOf(s) + 1;
         $('prev').disabled = i <= 0; $('next').disabled = i >= all.length - 1;
         $('dl').href = src; $('dl').download = s.file;
-        $('info').textContent = [r.images.length > 1 && `${m} из ${r.images.length}`, 'сид ' + s.seed, s.seconds + ' с', s.vae && s.vae !== 'qwen_image_vae.safetensors' && 'VAE ' + vaeName(s.vae).split(' · ')[0]].filter(Boolean).join(' · ');
+        $('info').textContent = [r.images.length > 1 && `${m} из ${r.images.length}`, s.up && (s.how || 'улучшение') + ' ' + s.up, 'сид ' + s.seed, s.seconds + ' с', s.vae && s.vae !== 'qwen_image_vae.safetensors' && 'VAE ' + vaeName(s.vae).split(' · ')[0]].filter(Boolean).join(' · ');
         if ($('lb').open && !album) zoomShow();
     }
     const step = (d) => { const all = pics(), n = all.indexOf(opened()); if (n >= 0 && all[n + d]) look(all[n + d].key); };
@@ -1003,6 +1037,113 @@
         $('skip').hidden = !run || live[0].count < 2;
         $('wait').textContent = live.length > 1 ? 'в очереди ещё ' + (live.length - 1) : '';
     }
+    // ───── улучшить картинку: исходник лежит на поде, рисует обычная очередь ─────
+    const up = { src: null, text: '', say: '', ask: '', no: 0, strokes: [], mask: '' }, upSet = { denoise: 0.2, paint: 0.6, scale: 1.5, fit: 'x', w: 1024, h: 1280, ...mem.get('up', {}) };
+    const upKeep = () => { mem.set('up', upSet); if (cards.up) cards.up.querySelector('.sub').textContent = SUM.up(); };
+    const upTo = () => {                                                           // тот же счёт, что up_of на сервере
+        const s = up.src, u = upSet, k = u.fit === 'x' ? u.scale : Math.min(u.w / s.w, u.h / s.h);
+        return (u.fit === 'x' || u.fit === 'in' ? [s.w * k, s.h * k] : [u.w, u.h]).map((x) => Math.max(256, Math.round(x / 16) * 16));
+    };
+    async function upTake(blob, name, prompt) {
+        const no = ++up.no; up.say = 'Загружаю…'; up.ask = ''; setFold('up', false); put('up'); cards.up.scrollIntoView({ block: 'nearest' });
+        try {
+            const r = await fetch('api/source', { method: 'POST', headers: { 'X-Sud': '1' }, body: blob }).catch(() => { throw new Error('Neo не отвечает'); }), d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || 'Neo ответил ошибкой ' + r.status);
+            if (no !== up.no) return;                                              // пока грузилась, выбрали другую
+            if (up.src) URL.revokeObjectURL(up.src.url);
+            const old = prompt || d.prompt;
+            up.src = { key: d.key, w: d.w, h: d.h, name, old, url: URL.createObjectURL(blob) }; up.text = old || ''; up.strokes = []; up.mask = '';
+            up.say = prompt ? '' : old ? 'Нашёл в файле старый промпт и подставил.' : 'Промпта в файле нет: напиши сам или нажми «Описать картинку».';
+        } catch (e) { if (no !== up.no) return; up.say = 'Не загрузилась: ' + e.message; }
+        put('up'); cards.up.scrollIntoView({ block: 'nearest' });
+    }
+    async function upAsk() {
+        if (up.ask) { up.ask = ''; up.say = ''; put('up'); return; }
+        const no = up.no, was = up.text;
+        try {
+            up.ask = '…'; up.say = 'В очереди…'; put('up');
+            const { id } = await call('describe', { source: up.src.key, model: U.model, te: U.te, vae: U.vae });
+            if (no !== up.no || !up.ask) { call('stop', { id }).catch(() => {}); return; }
+            up.ask = id;
+            for (;;) {
+                const r = await call('describe/' + id);
+                if (up.ask !== id || no !== up.no) { call('stop', { id }).catch(() => {}); return; }
+                if (r.done) { if (r.error) throw new Error(r.error); if (up.text === was) up.text = r.text; else up.text += (up.text.trim() ? ', ' : '') + r.text; up.say = 'Описал. Поправь, если что-то не так.'; break; }
+                const n = cards.up.querySelector('.wsay'); up.say = r.title; if (n) n.textContent = r.title;
+                await new Promise((f) => setTimeout(f, 500));
+            }
+        } catch (e) { if (no !== up.no) return; up.say = 'Не получилось: ' + e.message; }
+        up.ask = ''; put('up');
+    }
+    async function upGo(b) {
+        oops(); b.disabled = true;
+        try {
+            const W = dice(up.text, 1);
+            const r = await call('generate', { ...U, prompt: up.text, count: 1, hr: { on: false }, extra: { on: false }, up: { source: up.src.key, ...upSet, mask: up.mask }, ...(W && { prompts: W.prompts, picks: W.picks }) });
+            if (W) moveOn(W.pos);
+            if (U.loras.some((l) => l.on && !fileOf(l.version))) setTimeout(pull, 700);
+            halted = false; live.push({ ...r, seen: -1 }); if (live.length === 1) { open = null; begin(); }
+            buttons(); show(); if (matchMedia('(max-width: 900px)').matches) $('view').scrollIntoView({ behavior: 'smooth' });
+        } catch (e) { oops('Не запустилось: ' + e.message); up.say = 'Не запустилось: ' + e.message; put('up'); }
+        b.disabled = false;
+    }
+    // Кисть: мазки храним списком точек в координатах картинки, поэтому их можно отменять и править потом
+    function paint() {
+        const s = up.src, k0 = Math.min(1, 1536 / Math.max(s.w, s.h)), W = Math.round(s.w * k0), H = Math.round(s.h * k0);
+        const cv = el('canvas', { width: W, height: H }), g = cv.getContext('2d'), sheet = el('div', { className: 'psheet' }, el('img', { src: s.url, alt: '', draggable: false }), cv), ring = el('i', { className: 'ring' });
+        const box = el('div', { className: 'pbox' }, sheet, ring), list = up.strokes.map((x) => ({ ...x }));
+        let size = mem.get('brush', 0.08), erase = false, now = null, V = { k: 1, x: 0, y: 0 }, pinch = null, base = 1; const touch = new Map();
+        const one = (m) => {
+            g.globalCompositeOperation = m.erase ? 'destination-out' : 'source-over'; g.strokeStyle = g.fillStyle = '#fabd2f'; g.lineCap = g.lineJoin = 'round'; g.lineWidth = m.size * Math.max(W, H);
+            g.beginPath(); g.arc(m.p[0][0] * W, m.p[0][1] * H, g.lineWidth / 2, 0, 7); g.fill();      // короткий тык без движения
+            g.beginPath(); g.moveTo(m.p[0][0] * W, m.p[0][1] * H); for (const [x, y] of m.p) g.lineTo(x * W, y * H); g.stroke();
+        };
+        const all = () => { g.clearRect(0, 0, W, H); list.forEach(one); back.disabled = wipe.disabled = !list.length; };
+        const place = () => { const r = box.getBoundingClientRect(), w = W * base * V.k, h = H * base * V.k; V.x = w <= r.width ? (r.width - w) / 2 : Math.min(0, Math.max(r.width - w, V.x)); V.y = h <= r.height ? (r.height - h) / 2 : Math.min(0, Math.max(r.height - h, V.y)); sheet.style.cssText = `width:${w}px;height:${h}px;transform:translate(${V.x}px,${V.y}px)`; };
+        const fitAll = () => { const r = box.getBoundingClientRect(); base = Math.min(r.width / W, r.height / H); place(); };
+        const zoomTo = (x, y, k) => { const r = box.getBoundingClientRect(); k = Math.min(8, Math.max(1, k)); x -= r.left; y -= r.top; V.x = x - (x - V.x) * k / V.k; V.y = y - (y - V.y) * k / V.k; V.k = k; place(); };
+        const at = (e) => { const r = sheet.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+        const mid = () => { const [a, b] = [...touch.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; };
+        const circle = (e) => { const r = box.getBoundingClientRect(), d = size * Math.max(W, H) * base * V.k; ring.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left}px;top:${e.clientY - r.top}px;display:block`; };
+        box.addEventListener('pointerdown', (e) => {
+            if (e.button) return; e.preventDefault(); box.setPointerCapture(e.pointerId); touch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (touch.size === 2) { if (now) { list.splice(list.indexOf(now), 1); now = null; all(); } pinch = mid(); ring.style.display = 'none'; return; }        // второй палец: это уже не мазок, а масштаб
+            if (touch.size > 2 || pinch) return;
+            now = { erase, size, p: [at(e)] }; list.push(now); one(now); circle(e);
+        });
+        box.addEventListener('pointermove', (e) => {
+            if (touch.has(e.pointerId)) touch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (pinch && touch.size === 2) { const m = mid(); V.x += m.x - pinch.x; V.y += m.y - pinch.y; zoomTo(m.x, m.y, V.k * m.d / Math.max(1, pinch.d)); pinch = m; return; }
+            if (!pinch && (e.pointerType === 'mouse' || now)) circle(e);
+            if (!now) return;
+            const from = now.p.at(-1); for (const x of e.getCoalescedEvents ? [...e.getCoalescedEvents(), e] : [e]) now.p.push(at(x));
+            one({ ...now, p: [from, ...now.p.slice(now.p.indexOf(from) + 1)] });
+        });
+        const lift = (e) => { touch.delete(e.pointerId); if (!touch.size) pinch = null; if (now) { now = null; all(); } if (e.pointerType !== 'mouse') ring.style.display = 'none'; };
+        box.addEventListener('pointerup', lift); box.addEventListener('pointercancel', lift); box.addEventListener('pointerleave', () => { if (!now) ring.style.display = 'none'; });
+        box.addEventListener('wheel', (e) => { e.preventDefault(); zoomTo(e.clientX, e.clientY, V.k * (e.deltaY < 0 ? 1.15 : 1 / 1.15)); }, { passive: false });
+        const mode = (x) => { erase = x; pen.classList.toggle('on', !x); rub.classList.toggle('on', x); pen.ariaPressed = !x; rub.ariaPressed = x; };
+        const pen = el('button', { type: 'button', className: 'pill', textContent: 'Кисть', on: { click: () => mode(false) } }), rub = el('button', { type: 'button', className: 'pill', textContent: 'Ластик', on: { click: () => mode(true) } });
+        const wide = el('input', { type: 'range', min: 0.01, max: 0.3, step: 0.005, value: size, ariaLabel: 'Толщина', title: 'Толщина кисти', on: { input: () => { size = Number(wide.value); mem.set('brush', size); } } });
+        const back = icon('undo', 'Отменить мазок', () => { list.pop(); all(); }), wipe = el('button', { type: 'button', className: 'btn', textContent: 'Стереть всё', on: { click: () => { list.length = 0; all(); } } });
+        let keep = false;
+        const d = dialog('Закрась то, что перерисовать', 'pdlg', box, el('div', { className: 'ptools' }, pen, rub, wide, back, wipe, el('button', { type: 'button', className: 'btn go1', textContent: 'Готово', on: { click: () => { keep = true; d.close(); } } })), el('div', { className: 'hint pnote', textContent: matchMedia('(pointer: coarse)').matches ? 'Один палец рисует, двумя можно приблизить и подвинуть.' : 'Колёсико приближает. Закрашивай с небольшим запасом.' }));
+        const ro = new ResizeObserver(fitAll); ro.observe(box); mode(false); all(); fitAll();
+        const keys = (e) => { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); list.pop(); all(); } }; d.addEventListener('keydown', keys);
+        d.addEventListener('close', () => {
+            ro.disconnect(); if (!keep || up.src !== s) return;
+            const px = g.getImageData(0, 0, W, H).data; let some = false; for (let i = 3; i < px.length; i += 4) if (px[i] > 100) { some = true; break; }
+            up.strokes = some ? list : []; up.mask = some ? cv.toDataURL('image/png') : ''; put('up');
+        });
+    }
+    function compare(s) {                                                          // шторка: слева до, справа после
+        const box = el('div', { className: 'cmpbox' }, el('img', { src: 'api/image/' + s.key, alt: 'После', draggable: false }), el('img', { src: 'api/before/' + s.key, alt: 'До', className: 'was', draggable: false }), el('i', {}), el('span', { className: 'l', textContent: 'До' }), el('span', { className: 'r', textContent: 'После' }));
+        const bar = el('input', { type: 'range', min: 0, max: 100, step: 0.5, value: 50, ariaLabel: 'Шторка: до и после', on: { input: () => set(bar.value) } }), set = (v) => { box.style.setProperty('--x', v + '%'); bar.value = v; };
+        box.style.setProperty('--r', s.w / s.h);
+        const move = (e) => { const r = box.getBoundingClientRect(); set(Math.min(100, Math.max(0, 100 * (e.clientX - r.left) / r.width))); };
+        box.addEventListener('pointerdown', (e) => { box.setPointerCapture(e.pointerId); move(e); }); box.addEventListener('pointermove', (e) => { if (box.hasPointerCapture(e.pointerId)) move(e); });
+        dialog('До и после', 'cmpdlg', box, bar); set(50);
+    }
     // ───── вайлдкарды: списки и подстановка в wild.js, здесь карточка ─────
     const modes = mem.get('wild', {}), keepModes = () => mem.set('wild', modes);   // список → { seq, pos } по порядку, { pin } закреплённая строка, нет = случайно
     let wildSay = null, wildSeen = '', wildPut = null;                             // сообщение карточки · примерка · что стояло в промпте до «Взять»
@@ -1076,7 +1217,7 @@
     }
     Wild.onchange(() => { if (cards.wild) put('wild'); });
     addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });      // мимо карточки тоже можно: иначе браузер откроет файл вместо страницы
-    addEventListener('drop', (e) => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); wildLoad([...e.dataTransfer.files]); } });
+    addEventListener('drop', (e) => { if (!e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); const f = [...e.dataTransfer.files], im = f.find((x) => x.type.startsWith('image/')), rest = f.filter((x) => !x.type.startsWith('image/')); if (im) upTake(im, im.name); wildLoad(rest); });
 
     async function generate() {
         oops(); U.prompt = $('prompt').value; U.negative = $('negative').value; save();
@@ -1241,10 +1382,12 @@
     }
     async function boot() {
         try { S = await call('state'); } catch (e) { link(false); setTimeout(boot, 3000); return; }
-        link(true); settle(); put('model', 'loras', 'wild', 'sampling', 'size', 'seed', 'hires'); negative(); blur(blurred()); pull();
+        link(true); settle(); put('model', 'loras', 'wild', 'sampling', 'size', 'seed', 'hires', 'up'); negative(); blur(blurred()); pull();
 await past(); buttons(); show();                                           // страницу перезагрузили: запуски помнит Neo
         if (live.length) begin();
     }
+    $('imp').innerHTML = svg('wand'); $('cmp').innerHTML = svg('cmp'); $('cmp').onclick = () => { const s = opened(); if (s) compare(s); };
+    $('imp').onclick = async () => { const s = opened(); if (!s) return; try { const r = await fetch('api/image/' + s.key); if (!r.ok) throw 0; const f = flow().find((x) => x.images.includes(s)); upTake(await r.blob(), 'из ленты', s.prompt || (f && f.prompt.length < 160 ? f.prompt : '')); } catch { oops('Эта картинка уже стёрлась на поде'); } };
     $('dl').innerHTML = svg('down'); $('face').innerHTML = svg('face'); $('face').onclick = () => { const s = opened(); if (s) toFace(s); }; $('prev').innerHTML = svg('left'); $('next').innerHTML = svg('right'); theme();
     $('prompt').value = U.prompt; $('negative').value = U.negative;
     for (const k of ['prompt', 'negative']) {
