@@ -424,3 +424,46 @@ button.gdot:hover i { outline: 2px solid var(--g); outline-offset: 2px; }
 .ptools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 12px 4px; }
 .ptools input[type=range] { flex: 1; min-width: 110px; max-width: 320px; accent-color: var(--acc); }
 .pnote { padding: 0 12px 12px; }
+/* редактор вайлдкардов */
+.wrdlg { width: 96vw; max-width: 1300px; height: 92vh; max-height: none; }
+.wroom { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr); }
+.wside, .wmain { min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px; }
+.wside { border-right: 1px solid var(--line); }
+.wfiles, .wrows { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; }
+.wfiles > *, .wrows > * { flex: none; }
+.wfile { display: flex; align-items: center; gap: 8px; text-align: left; border: 1px solid transparent; border-radius: 9px; background: transparent; padding: 7px 10px; min-height: 36px; color: var(--fg2); }
+.wfile span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wfile small { color: var(--dim); font-variant-numeric: tabular-nums; }
+.wfile:hover { border-color: var(--line2); }
+.wfile.on { background: var(--acc-bg); border-color: var(--acc); color: var(--acc); }
+.whead { display: flex; gap: 8px; align-items: center; }
+.whead .wname { font-size: 16px; font-weight: 600; }
+.wback { display: none; }
+.wbar { display: flex; flex-direction: column; gap: 8px; }
+.wbar[hidden], .whead[hidden], .wtools[hidden], .wrows[hidden], .wnote[hidden], .wbar .bar2[hidden], .wp .btn[hidden] { display: none; }
+.wbar input[type=search] { flex: none; }
+.wbar textarea, .wp textarea, .wplain { width: 100%; resize: none; background: var(--bg); border: 1px solid var(--line2); border-radius: 8px; padding: 7px 10px; line-height: 1.45; display: block; overflow-y: auto; }
+.wrows > .wplain { flex: 1; font-size: 14px; }
+.wnote { margin: 0 14px 10px; padding: 7px 10px; border-radius: 8px; background: var(--acc-bg); color: var(--fg2); display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.wp { display: flex; align-items: flex-start; gap: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 4px 4px 4px 0; }
+.wp:hover { border-color: var(--line2); }
+.wp.ed { flex-direction: column; align-items: stretch; gap: 8px; padding: 8px; border-color: var(--acc); }
+.wp.ed select { width: auto; max-width: 100%; flex: 0 1 170px; }
+.wpt { flex: 1; min-width: 0; padding: 0 6px 0 12px; }
+.wpt button { display: block; width: 100%; border: 0; background: transparent; padding: 5px 0; text-align: left; line-height: 1.4; overflow-wrap: anywhere; }
+.wpt b { color: var(--yel); font-weight: 600; margin-right: 7px; font-size: 12.5px; }
+.wpr { color: var(--acc); font-size: 13px; line-height: 1.4; padding: 0 0 6px; overflow-wrap: anywhere; user-select: text; }
+.wp.off button { color: var(--dim); }
+.lang { font-size: 11.5px; font-weight: 700; }
+.lang.on { color: var(--acc); border-color: var(--acc); }
+@media (max-width: 860px) {
+  .wroom { grid-template-columns: minmax(0, 1fr); }
+  .wside { border: 0; }
+  .wroom.one .wside, .wroom:not(.one) .wmain { display: none; }
+  .wside, .wmain { padding: 0 10px 10px; gap: 8px; }
+  .wback { display: inline-flex; }
+  .wfile { min-height: 46px; border-color: var(--line); background: var(--card); }
+  .wtools { flex-wrap: nowrap; overflow-x: auto; flex: none; scrollbar-width: none; }
+  .wtools .btn { flex: none; }
+  .wplain { font-size: 16px; }
+}

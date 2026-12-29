@@ -149,9 +149,9 @@
         wild() {
             const list = Wild.list(), st = Wild.state();
             const say = wildSay && el('div', { className: 'hint wsay', role: 'status' }, wildSay.text, wildSay.undo && el('button', { type: 'button', className: 'btn', textContent: 'Вернуть', on: { click: wildSay.undo } }));
-            return card('wild', 'Вайлдкарды', [icon('file', 'Загрузить файлы .txt', wildFiles), icon('plus', 'Новый список', () => wildEdit())],
+            return card('wild', 'Вайлдкарды', [icon('file', 'Загрузить файлы .txt', wildFiles), icon('plus', 'Новый список', () => wildRoom('', true))],
                 say, list.length ? el('div', { className: 'wl' }, list.map(wildRow)) : el('div', { className: 'hint', textContent: 'Список вариантов в файле .txt, по одному на строке. Загрузи файлы стрелкой сверху или перетащи их сюда. В промпте имя файла пишется так: __outfit__. Без файла тоже можно: {red|blue|green} dress.' }),
-                el('div', { className: 'bar2' }, el('button', { type: 'button', className: 'btn', innerHTML: svg('dice3') + 'Примерить', title: 'Показать, что получится, не рисуя', on: { click: wildTry } }), list.length > 0 && el('button', { type: 'button', className: 'btn', textContent: 'Скачать все', title: 'Одним файлом, про запас. Загружается той же стрелкой', on: { click: () => giveFile(`wildcards-${new Date().toLocaleDateString('sv')}.json`, Wild.backup()) } })),
+                el('div', { className: 'bar2' }, el('button', { type: 'button', className: 'btn', innerHTML: svg('dice3') + 'Примерить', title: 'Показать, что получится, не рисуя', on: { click: wildTry } }), el('button', { type: 'button', className: 'btn', innerHTML: svg('pen') + 'Редактор', title: 'Все списки на весь экран, с переводом', on: { click: () => wildRoom() } }), list.length > 0 && el('button', { type: 'button', className: 'btn', textContent: 'Скачать все', title: 'Одним файлом, про запас. Загружается той же стрелкой', on: { click: () => giveFile(`wildcards-${new Date().toLocaleDateString('sv')}.json`, Wild.backup()) } })),
                 wildSeen && el('div', { className: 'wtry', textContent: wildSeen }),
                 list.length > 0 && st !== 'ok' && el('div', { className: 'hint' }, st === 'err' ? 'Общее хранилище не ответило: ' + Wild.why() + '. Списки пока только в этом браузере. ' : 'Списки только в этом браузере. С паролем от превью они появятся на всех устройствах. ', el('button', { type: 'button', className: 'btn', textContent: st === 'err' ? 'Ещё раз' : 'Ввести пароль', on: { click: () => (st === 'err' ? Wild.sync() : settings()) } })));
         },
@@ -1171,30 +1171,148 @@
             keepModes(); put('wild');
         } } }, el('option', { value: 'rand', textContent: 'Случайно' }), el('option', { value: 'seq', textContent: 'По порядку' }), pin && el('option', { value: 'pin', textContent: '📌 ' + pin.slice(0, 60) }), el('option', { value: 'choose', textContent: pin ? 'Закрепить другую…' : 'Закрепить строку…' }));
         s.value = pin ? 'pin' : m.seq ? 'seq' : 'rand'; if (pin) s.title = pin;
-        return el('div', { className: 'wr' }, b, el('small', { textContent: m.seq && !pin ? `${(m.pos || 0) % Math.max(list.length, 1) + 1}/${list.length}` : list.length, title: m.seq && !pin ? 'Какая строка следующая' : 'Строк в списке' }), s, icon('pen', 'Открыть список «' + x.name + '»', () => wildEdit(x), 'mini'));
+        return el('div', { className: 'wr' }, b, el('small', { textContent: m.seq && !pin ? `${(m.pos || 0) % Math.max(list.length, 1) + 1}/${list.length}` : list.length, title: m.seq && !pin ? 'Какая строка следующая' : 'Строк в списке' }), s, icon('pen', 'Открыть список «' + x.name + '»', () => wildRoom(x.name), 'mini'));
     }
     function wildPin(x) {
         const box = el('div', { className: 'wpins' }), q = el('input', { type: 'search', placeholder: 'Поиск по строкам', ariaLabel: 'Поиск по строкам', on: { input: () => fill() } });
         const fill = () => { const f = q.value.trim().toLowerCase(), hit = Wild.lines(x).filter((l) => l.toLowerCase().includes(f)); box.replaceChildren(...hit.slice(0, 300).map((l) => el('button', { type: 'button', textContent: l, on: { click: () => { modes[x.name] = { pin: l }; keepModes(); put('wild'); d.close(); } } }))); if (hit.length > 300) box.append(el('div', { className: 'hint', textContent: `Показаны первые 300 из ${hit.length}, уточни поиск` })); if (!hit.length) box.append(el('div', { className: 'hint', textContent: 'Ничего не нашлось' })); };
         fill(); const d = dialog('Закрепить строку: ' + x.name, 'about wdlg', el('div', { className: 'dbody' }, q, box));
     }
-    function wildEdit(x) {                                                         // закрыл окно = сохранил; «Вернуть как было» отменяет правку
-        const name = el('input', { type: 'text', value: x ? x.name : '', placeholder: 'outfit', ariaLabel: 'Имя списка', maxLength: 60 }), text = el('textarea', { value: x ? x.text : '', rows: 14, spellcheck: false, placeholder: 'red dress\nblack leather jacket\n__color__ silk kimono', ariaLabel: 'Строки списка' });
-        const n = el('div', { className: 'hint' }), count = () => { n.textContent = `Строк: ${Wild.lines({ name: '\n', text: text.value }).length}. Одна строка = один вариант. Можно вставить другой список: __color__. Строка с # в начале пропускается, «3::red» выпадает втрое чаще.`; };
-        text.addEventListener('input', count); count(); let sure = false, skip = false;
-        const del = x && el('button', { type: 'button', className: 'btn stop', textContent: 'Удалить', on: { click: async () => { if (!sure) { sure = true; del.textContent = 'Точно удалить?'; setTimeout(() => { sure = false; del.textContent = 'Удалить'; }, 4000); return; } skip = true; d.close(); await wildDo(() => Wild.drop(x.name), { text: `Удалил «${x.name}» `, undo: () => wildDo(() => Wild.save(x.name, x.text), null) }); } } });
-        const d = dialog(x ? 'Список: ' + x.name : 'Новый список', 'about wdlg', el('div', { className: 'dbody' }, field('Имя, оно же слово в промпте', name), field('Варианты', text), n,
-            el('div', { className: 'bar2' }, el('button', { type: 'button', className: 'btn go1', textContent: 'Готово', on: { click: () => d.close() } }), el('button', { type: 'button', className: 'btn', textContent: x ? 'Вернуть как было' : 'Не создавать', on: { click: () => { skip = true; d.close(); } } }), x && el('button', { type: 'button', className: 'btn', textContent: 'Скачать .txt', on: { click: () => giveFile(x.name + '.txt', text.value) } }), del)));
-        d.addEventListener('close', () => {
-            if (skip || (x && x.text === text.value && x.name === name.value.trim()) || (!x && !text.value.trim())) return;
-            const base = Wild.clean(name.value) || (x ? x.name : 'list'); let to = base;
-            for (let i = 2; Wild.find(to) && !(x && to.toLowerCase() === x.name.toLowerCase()); i++) to = base + '-' + i;       // чужой список не затираем
-            wildDo(async () => {
-                await Wild.save(to, text.value, x && x.name);
-                if (x && to !== x.name) { if (modes[x.name]) { modes[to] = modes[x.name]; delete modes[x.name]; keepModes(); } write(area().value.replaceAll(Wild.token(x.name), Wild.token(to))); }
-            }, to === base ? null : { text: `Имя «${base}» занято, сохранил как «${to}»` });
+    // Редактор вайлдкардов на весь экран: слева списки, справа строки плашками, у каждой свой перевод. Сохраняет сам, «Вернуть» отменяет последнюю правку.
+    const RUS = /[а-яёіїєґ]/i, num = (n) => n.toLocaleString('ru');
+    function wildRoom(name, fresh) {
+        const wide = () => innerWidth > 860, btn = (text, fn, cls = '', title = '') => el('button', { type: 'button', className: 'btn ' + cls, textContent: text, title, on: { click: fn } });
+        const side = el('div', { className: 'wside' }), main = el('div', { className: 'wmain' }), box = el('div', { className: 'wroom' }, side, main);
+        const say = el('div', { className: 'wnote', role: 'status', hidden: true }), rowsBox = el('div', { className: 'wrows' }), tools = el('div', { className: 'bar2 wtools' }), addBtns = el('div', { className: 'bar2' });
+        let cur = '', text = '', past = [], edit = -1, limit = 150, timer = 0, born = '', plain = false, job = null, sure = 0;
+        const busy = new Set(), hid = new Set();
+        const note = (t, undo) => { say.replaceChildren(t, undo ? btn('Вернуть', undo) : ''); say.hidden = !t; };
+        const fail = (e) => note('Не получилось: ' + e.message);
+        const rows = () => text.split('\n'), live = (l) => l.trim() && !l.trim().startsWith('#');
+
+        // ───── сохранение ─────
+        async function flush() { if (!timer) return; clearTimeout(timer); timer = 0; if (cur) await Wild.save(cur, text).catch(fail); }
+        function commit(next, msg) {
+            if (next === text) return;
+            past.push(text); if (past.length > 100) past.shift();
+            text = next; clearTimeout(timer); timer = setTimeout(flush, 500); note(msg || '', msg && back); draw();
+        }
+        function back() { if (!past.length) return; text = past.pop(); edit = -1; clearTimeout(timer); timer = setTimeout(flush, 500); note(''); draw(); }
+        const swap = (i, ...lines) => { const r = rows(); r.splice(i, 1, ...lines); return r.join('\n'); };
+
+        // ───── списки ─────
+        async function show(n) {
+            await flush(); if (job) job.stop = true;
+            if (born && born !== n) { const b = Wild.find(born); born = ''; if (b && !b.text.trim()) await Wild.drop(b.name).catch(fail); }
+            const x = n && Wild.find(n); cur = x ? x.name : ''; text = x ? x.text : ''; past = []; edit = -1; limit = 150; plain = false; sure = 0; hid.clear(); find.value = ''; add.value = ''; title.value = cur;
+            box.classList.toggle('one', !!cur); note(''); lists(); draw(); rowsBox.scrollTop = 0;
+        }
+        function lists() {
+            const all = Wild.list();
+            side.replaceChildren(el('div', { className: 'bar2' }, btn('Новый', create), btn('Загрузить .txt', wildFiles)),
+                el('div', { className: 'wfiles' }, all.map((x) => el('button', { type: 'button', className: 'wfile' + (x.name === cur ? ' on' : ''), ariaCurrent: x.name === cur ? 'true' : null, on: { click: () => show(x.name) } }, el('span', { textContent: x.name }), el('small', { textContent: num(Wild.lines(x).length) }))), !all.length && el('div', { className: 'hint', textContent: 'Списков пока нет. Загрузи файлы .txt или создай новый.' })));
+        }
+        async function create() { let n = 'list'; for (let i = 2; Wild.find(n); i++) n = 'list-' + i; try { await Wild.save(n, ''); } catch (e) { fail(e); return; } await show(n); born = n; title.focus(); title.select(); }
+        async function rename() {
+            const base = Wild.clean(title.value), old = cur; if (!base || base === old) { title.value = old; return; }
+            let to = base; for (let i = 2; Wild.find(to) && to.toLowerCase() !== old.toLowerCase(); i++) to = base + '-' + i;
+            await flush();
+            try {
+                cur = to; const n = await Wild.rename(old, to); if (modes[old]) { modes[to] = modes[old]; if (to !== old) delete modes[old]; keepModes(); }
+                write(Wild.retoken(area().value, old, to)); if (born === old) born = ''; title.value = to; text = Wild.find(to).text; lists(); draw();
+                note((to === base ? '' : `Имя «${base}» занято, назвал «${to}». `) + (n ? `Поправил имя ещё в списках: ${n}.` : ''));
+            } catch (e) { if (!Wild.find(to)) cur = title.value = old; fail(e); }
+        }
+        async function remove() {
+            if (Date.now() - sure > 4000) { sure = Date.now(); draw(); setTimeout(() => { if (d.isConnected) draw(); }, 4100); return; }
+            await flush(); const n = cur, t = text; born = '';
+            try { await Wild.drop(n); } catch (e) { fail(e); return; }
+            await show(''); note(`Удалил «${n}» `, async () => { try { await Wild.save(n, t); await show(n); } catch (e) { fail(e); } });
+        }
+
+        // ───── перевод ─────
+        async function toRu(l) {
+            const k = Wild.core(l); if (Wild.ru(k)) { if (hid.has(k)) hid.delete(k); else hid.add(k); draw(); return; }
+            busy.add(k); draw(); try { await Wild.translate([k], 'RU'); note(''); } catch (e) { fail(e); } busy.delete(k); draw();
+        }
+        async function toEn(lines) { const live = lines.map(Wild.core), t = await Wild.translate(live, 'EN-US'); return lines.map((l, i) => l.slice(0, l.lastIndexOf(live[i])) + t[i]); }
+        const need = () => [...new Set(shown().map(([, l]) => l).filter((l) => live(l) && !RUS.test(l)).map(Wild.core).filter((k) => k && !Wild.ru(k)))];
+        async function toRuAll() {
+            if (job) { job.stop = true; return; }
+            const list = need(), size = list.reduce((a, k) => a + k.length, 0);
+            if (size > 30000 && Date.now() - sure > 6000) { sure = Date.now(); note(`Это ${num(size)} знаков из миллиона на месяц. Нажми ещё раз, если точно надо.`); return; }
+            sure = 0; const j = job = { done: 0, all: list.length }; draw();
+            try { await Wild.translate(list, 'RU', (n) => { j.done = n; if (d.isConnected && job === j) draw(); return !j.stop; }); note(''); } catch (e) { fail(e); }
+            if (job === j) job = null; if (d.isConnected) draw();
+        }
+
+        // ───── строки ─────
+        const shown = () => { const f = find.value.trim().toLowerCase(); return rows().map((l, i) => [i, l]).filter(([, l]) => l.trim() && (!f || l.toLowerCase().includes(f) || (Wild.ru(Wild.core(l)) || '').toLowerCase().includes(f))); };
+        function dupes() { const seen = new Set(); return rows().filter((l) => { if (!live(l)) return true; const k = l.trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }); }
+        function plaque([i, l]) {
+            if (i === edit) return editor(i, l);
+            const s = l.trim(), k = Wild.core(l), t = Wild.ru(k), rus = RUS.test(s), off = s.startsWith('#'), w = /^\d+(?:\.\d+)?(?=::)/.exec(s);
+            return el('div', { className: 'wp' + (off ? ' off' : '') }, el('div', { className: 'wpt' }, el('button', { type: 'button', title: 'Исправить', on: { click: () => { edit = i; draw(); } } }, w && el('b', { textContent: '×' + w[0], title: 'Во сколько раз чаще выпадает' }), off ? s : k), t && !hid.has(k) && el('div', { className: 'wpr', textContent: t })),
+                !off && (rus ? el('button', { type: 'button', className: 'ic mini lang', textContent: 'EN', title: 'Заменить английским', ariaLabel: 'Заменить английским', on: { click: async (e) => { e.currentTarget.disabled = true; const was = text; try { const [n] = await toEn([l]); if (was === text) commit(swap(i, n), 'Заменил английским. '); } catch (x) { fail(x); draw(); } } } })
+                    : el('button', { type: 'button', className: 'ic mini lang' + (t && !hid.has(k) ? ' on' : ''), textContent: busy.has(k) ? '…' : 'RU', disabled: busy.has(k), title: t ? 'Показать или спрятать перевод' : 'Перевести', ariaLabel: 'Перевод строки', on: { click: () => toRu(l) } })),
+                icon('pen', 'Исправить', () => { edit = i; draw(); }, 'mini'), icon('x', 'Удалить строку', () => { edit = -1; commit(swap(i), 'Удалил строку. '); }, 'mini'));
+        }
+        function editor(i, l) {
+            const t = el('textarea', { value: l.trim(), rows: 1, spellcheck: false, ariaLabel: 'Строка' }), fit = () => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; en.hidden = !RUS.test(t.value); };
+            const done = (v = t.value) => { const n = v.split('\n').map((s) => s.trim()).filter(Boolean), m = modes[cur]; edit = -1; if (m && m.pin === l.trim() && n.length === 1) { m.pin = n[0]; keepModes(); } if (n.join('\n') === l.trim()) draw(); else commit(swap(i, ...n), n.length ? '' : 'Удалил строку. '); };
+            const en = btn('На английский', async () => { en.disabled = true; try { t.value = (await toEn([t.value.trim()]))[0]; note(''); } catch (e) { fail(e); } en.disabled = false; fit(); t.focus(); });
+            const others = Wild.list().filter((x) => x.name !== cur), move = others.length > 0 && el('select', { ariaLabel: 'Перенести в другой список', on: { change: async () => {
+                const to = Wild.find(move.value), line = t.value.trim(); if (!to || !line) return;
+                try { await Wild.save(to.name, (to.text.trimEnd() ? to.text.trimEnd() + '\n' : '') + line); edit = -1; commit(swap(i)); note(`Перенёс в «${to.name}».`); } catch (e) { fail(e); }
+            } } }, el('option', { value: '', textContent: 'Перенести в…' }), others.map((x) => el('option', { value: x.name, textContent: x.name })));
+            t.addEventListener('input', fit);
+            t.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); done(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); edit = -1; draw(); } });
+            queueMicrotask(() => { fit(); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length); });
+            return el('div', { className: 'wp ed' }, t, el('div', { className: 'bar2' }, btn('Готово', () => done(), 'go1'), en, btn('Отмена', () => { edit = -1; draw(); }), move));
+        }
+        async function addNew(translate) {
+            let n = add.value.split('\n').map((s) => s.trim()).filter(Boolean); if (!n.length || add.disabled) return;
+            const at = cur;
+            if (translate && n.some((l) => RUS.test(l))) {
+                add.disabled = true; adding(); try { const r = n.filter((l) => RUS.test(l)), t = await toEn(r); n = n.map((l) => (RUS.test(l) ? t[r.indexOf(l)] : l)); } catch (e) { add.disabled = false; adding(); fail(e); return; }
+                add.disabled = false; if (at !== cur) return;
+            }
+            add.value = ''; find.value = ''; edit = -1; commit(n.join('\n') + (text ? '\n' + text : '')); adding(); rowsBox.scrollTop = 0; add.focus();
+        }
+        function adding() { const rus = RUS.test(add.value), has = !!add.value.trim(); add.style.height = 'auto'; add.style.height = Math.min(add.scrollHeight + 2, 160) + 'px'; addBtns.hidden = !has; addBtns.replaceChildren(btn(add.disabled ? 'Перевожу…' : rus ? 'Перевести и добавить' : 'Добавить', () => addNew(true), 'go1'), rus && !add.disabled ? btn('Добавить по-русски', () => addNew(false)) : ''); }
+
+        function draw() {
+            const x = cur && Wild.find(cur), top = rowsBox.scrollTop; for (const n of [head, bar, tools, rowsBox]) n.hidden = !cur;
+            if (!cur) { rowsBox.replaceChildren(); return; }
+            const list = plain ? [] : shown(), all = rows().filter(live).length, same = rows().length - dupes().length, todo = need(), chars = todo.reduce((a, k) => a + k.length, 0), on = x && inPrompt(x);
+            bar.hidden = plain; undo.disabled = !past.length; find.placeholder = `Поиск, строк: ${num(all)}`;
+            tools.replaceChildren(...[!plain && (job || todo.length > 0) && btn(job ? `Стоп, ${num(job.done)} из ${num(job.all)}` : `Перевести ${find.value.trim() ? 'найденное' : 'всё'}`, toRuAll, '', job ? '' : `Строк: ${num(todo.length)}, знаков: ${num(chars)}`),
+                !plain && same > 0 && btn(`Убрать дубли: ${num(same)}`, () => commit(dupes().join('\n'), `Убрал дублей: ${same}. `)),
+                btn(on ? 'Убрать из промпта' : 'В промпт', () => { wildToggle(Wild.find(cur)); draw(); }), btn(plain ? 'Плашками' : 'Текстом', () => { plain = !plain; edit = -1; draw(); }), btn('Скачать', () => giveFile(cur + '.txt', text)),
+                btn(Date.now() - sure < 4000 ? 'Точно удалить?' : 'Удалить список', remove, 'stop')].filter(Boolean));
+            if (plain) {
+                const t = el('textarea', { className: 'wplain', value: text, spellcheck: false, ariaLabel: 'Весь список текстом', on: { focus: () => { if (past[past.length - 1] !== text) past.push(text); }, input: () => { text = t.value; undo.disabled = false; clearTimeout(timer); timer = setTimeout(flush, 800); } } });
+                rowsBox.replaceChildren(t); return;
+            }
+            const part = list.slice(0, Math.max(limit, list.findIndex(([i]) => i === edit) + 1));
+            rowsBox.replaceChildren(...part.map(plaque), list.length > part.length ? btn(`Показать ещё, осталось ${num(list.length - part.length)}`, () => { limit += 300; draw(); }) : '', !list.length ? el('div', { className: 'hint', textContent: find.value.trim() ? 'Ничего не нашлось' : 'Пока пусто. Напиши первую строку сверху, можно по-русски.' }) : '');
+            rowsBox.scrollTop = top;
+        }
+
+        const title = el('input', { type: 'text', className: 'wname', maxLength: 60, spellcheck: false, ariaLabel: 'Имя списка', title: 'Имя списка, оно же слово в промпте', on: { change: rename, keydown: (e) => { if (e.key === 'Enter') title.blur(); } } });
+        const undo = icon('undo', 'Вернуть последнюю правку', back), head = el('div', { className: 'whead' }, icon('left', 'К спискам', () => show(''), 'wback'), title, undo);
+        const add = el('textarea', { rows: 1, spellcheck: false, placeholder: 'Новая строка, можно по-русски', ariaLabel: 'Новая строка', on: { input: adding, keydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); addNew(true); } } } });
+        const find = el('input', { type: 'search', ariaLabel: 'Поиск по строкам и переводам', on: { input: () => { limit = 150; edit = -1; draw(); } } }), bar = el('div', { className: 'wbar' }, add, addBtns, find);
+        main.append(head, bar, tools, rowsBox); addBtns.hidden = true;
+        const d = dialog('Вайлдкарды', 'wrdlg', say, box); d.addEventListener('keydown', (e) => e.stopPropagation());
+        d.addEventListener('cancel', (e) => { if (e.target === d && !wide() && cur) { e.preventDefault(); show(''); } });       // «назад» на телефоне: сначала к спискам
+        const off = Wild.onchange(() => {                                          // правка с другого устройства или загрузка файлов
+            lists(); if (!cur || timer) return; const x = Wild.find(cur);
+            if (!x) show(''); else if (x.text !== text && edit < 0 && !plain) { text = x.text; past = []; draw(); }
         });
-        if (!x) name.focus();
+        const hide = () => { if (document.hidden) flush(); }; document.addEventListener('visibilitychange', hide);
+        d.addEventListener('close', () => { off(); document.removeEventListener('visibilitychange', hide); show(''); put('wild'); });
+        const first = Wild.list()[0]; if (fresh) create(); else show(name || (wide() && first ? first.name : ''));
     }
     async function wildDo(fn, say) { try { await fn(); wildSay = say; } catch (e) { wildSay = { text: 'Не получилось: ' + e.message }; } put('wild'); }
     async function wildLoad(files) {

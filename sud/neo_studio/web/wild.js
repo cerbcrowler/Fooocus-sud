@@ -15,6 +15,9 @@ window.Wild = (() => {
         cache.set(x.name, { text: x.text, list }); return list;
     }
 
+    // ───── имена внутри текста ─────
+    const retoken = (t, old, to) => t.replace(new RegExp('__' + old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '__', 'giu'), () => `__${to}__`);
+
     // ───── подстановка ─────
     const heavy = (s) => { const m = /^\s*(\d+(?:\.\d+)?)::/.exec(s); return m ? { w: Number(m[1]), s: s.slice(m[0].length) } : { w: 1, s }; };    // «3::текст» выпадает втрое чаще
     function shuffled(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -104,6 +107,36 @@ window.Wild = (() => {
         } catch (e) { status = 'err'; why = e.message; }
         tell();
     }));
+    // ───── переводы строк: английская строка → русский текст. Лежат так же, как списки: здесь и шифром в общем хранилище ─────
+    let ru = {}, later = 0; const recent = new Set();      // recent: переведено только что, строка может быть ещё не сохранена
+    const core = (l) => heavy(l.trim()).s.trim(), printRu = (o) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]));
+    const inUse = (o) => { const u = new Set(alive().flatMap(lines).map(core)), n = {}; for (const k of Object.keys(o)) if (u.has(k) || recent.has(k)) n[k] = o[k]; return n; };       // строки больше нет, и перевод не храним
+    const syncRu = () => (chain = chain.then(async () => {
+        const far0 = status === 'ok' && await Keep.raw('wildru').catch(() => undefined);
+        if (far0 === undefined || status !== 'ok') { await db('readwrite', (s) => s.put(ru, 'ru')).catch(() => {}); return; }
+        try {
+            const far = far0 ? Object.fromEntries(JSON.parse(new TextDecoder().decode(await pipe(far0, new DecompressionStream('gzip'))))) : {};
+            ru = inUse({ ...far, ...ru }); await db('readwrite', (s) => s.put(ru, 'ru')).catch(() => {});
+            if (printRu(ru) !== printRu(far)) await Keep.raw('wildru', await pipe(new TextEncoder().encode(printRu(ru)), new CompressionStream('gzip')));
+        } catch { /* перевод останется в этом браузере до следующего раза */ }
+        tell();
+    }));
+    async function translate(texts, to, step) {                                    // step(сколько готово) → false = хватит
+        const out = [];
+        for (let i = 0; i < texts.length;) {
+            let n = 0, size = 0; while (i + n < texts.length && n < 40 && (!n || size + texts[i + n].length < 8000)) size += texts[i + n++].length;
+            const part = texts.slice(i, i + n); let r;
+            try { r = await fetch('/sudkeep/translate', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Sud': '1' }, body: JSON.stringify({ texts: part, to }) }); } catch { throw new Error('переводчик не отвечает'); }
+            const a = await r.json().catch(() => null); if (!r.ok || !a || !Array.isArray(a.texts)) throw new Error((a && a.error) || 'переводчик ответил ошибкой ' + r.status);
+            a.texts.forEach((t, k) => {
+                t = t.replace(/\s*\n\s*/g, ' ').trim(); if (/^\p{Ll}/u.test(part[k]) && !/^\p{Lu}{2}/u.test(t)) t = t.replace(/^./u, (c) => c.toLowerCase());      // «a red dress», а не «A red dress»
+                const en = to === 'RU' ? part[k] : t; ru[en] = to === 'RU' ? t : part[k]; recent.add(en);
+                out.push(t);
+            });
+            i += n; clearTimeout(later); later = setTimeout(syncRu, 1500); if (step && step(i) === false) break;
+        }
+        return out;
+    }
     async function keep() {
         let bad = ''; try { await local(); } catch { bad = 'браузер не дал сохранить списки'; }
         tell(); sync(); if (bad) throw new Error(bad);
@@ -112,9 +145,9 @@ window.Wild = (() => {
     function put(name, text) { const i = all.findIndex((x) => low(x.name) === low(name)), n = { name, text, at: stamp(all[i]) }; if (i < 0) all.push(n); else all[i] = n; }
     function bury(name) { const i = all.findIndex((x) => low(x.name) === low(name)); if (i >= 0) all[i] = { name: all[i].name, text: '', at: stamp(all[i]), gone: true }; }
 
-    const ready = db('readonly', (s) => s.get('lists')).then((a) => { if (Array.isArray(a)) all = merge(all, a); }, () => {}).then(() => { tell(); return sync(); });
-    let was = ''; Keep.onchange(() => { const s = Keep.state(); if (s !== was) { was = s; sync(); } });
-    let last = Date.now(); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 20000) { last = Date.now(); sync(); } });     // вернулись на страницу: вдруг правили на телефоне
+    const ready = db('readonly', (s) => s.get('lists')).then((a) => { if (Array.isArray(a)) all = merge(all, a); }, () => {}).then(() => db('readonly', (s) => s.get('ru'))).then((o) => { if (o) ru = { ...o, ...ru }; }, () => {}).then(() => { tell(); sync(); return syncRu(); });
+    let was = ''; Keep.onchange(() => { const s = Keep.state(); if (s !== was) { was = s; sync(); syncRu(); } });
+    let last = Date.now(); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 20000) { last = Date.now(); sync(); syncRu(); } });     // вернулись на страницу: вдруг правили на телефоне
 
     async function read(file) {
         const b = new Uint8Array(await file.arrayBuffer());
@@ -124,9 +157,14 @@ window.Wild = (() => {
         return t.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
     }
     return {
-        ready, onchange: (f) => subs.add(f), list: alive, find, lines, clean, expand, has, sync,
+        ready, onchange: (f) => { subs.add(f); return () => subs.delete(f); }, list: alive, core, retoken, translate, ru: (k) => (Object.hasOwn(ru, k) ? ru[k] : ''), find, lines, clean, expand, has, sync,
         state: () => status, why: () => why, token: (n) => `__${n}__`,
         async save(name, text, old) { if (old && low(old) !== low(name)) bury(old); put(name, text); await keep(); },
+        async rename(old, to) {                                                    // имя меняется и там, где список вставлен в другие; отдаёт, в скольких поправили
+            const x = find(old), hit = alive().filter((y) => y !== x && retoken(y.text, old, to) !== y.text);
+            if (low(old) !== low(to)) bury(old); put(to, retoken(x.text, old, to)); for (const y of hit) put(y.name, retoken(y.text, old, to));
+            await keep(); return hit.length;
+        },
         async drop(name) { bury(name); await keep(); },
         async load(files) {                                                        // .txt = список, .json = наша копия всех списков; отдаёт итог и как вернуть
             const got = [], bad = [];
