@@ -542,3 +542,8 @@ button.gdot:hover i { outline: 2px solid var(--g); outline-offset: 2px; }
 .ptab .psaid small { display: block; color: var(--dim); font-size: 11.5px; } .ptab .f input[type=text] { width: 100%; }
 @media (max-width: 860px) { .prls { max-height: 55vh; } .prn { min-height: 44px; } .pfoot { flex-wrap: wrap; } .pfoot .hint { flex-basis: 100%; } }
 @media (max-width: 860px) { .ptab { padding-right: 10px; } }
+
+/* лора из репо HF, но под другую модель */
+.tile.alien .tpick { opacity: .5; }
+.tile.alien .tpick:hover { border-color: var(--line); }
+.tpick img.big:not([src]) { visibility: hidden; }

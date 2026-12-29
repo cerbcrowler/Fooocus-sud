@@ -6,22 +6,25 @@
 удаляются только они. Список коллекций отдаёт внутренний API сайта (tRPC), он может поменяться без предупреждения.
 """
 import hashlib
+import html
+import io
 import json
 import os
 import re
 import shutil
+import struct
 import sys
 import threading
 import time
 import types
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import gradio as gr
 import requests
 from fastapi import Body, FastAPI, Header
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from modules import script_callbacks, sd_models, shared
 
@@ -316,6 +319,230 @@ def collection(cid: int, fresh: bool) -> list:
     return out
 
 
+# ───────── лоры из своего репо на Hugging Face ─────────
+# Номеров, как на civitai, там нет: делаем свой из sha256 файла. Он одинаков на всех устройствах и не меняется,
+# когда файл переименовали или переложили в другую папку. Всё от HF_BASE и выше это HF, у civitai номера меньше.
+HF, HF_BASE = "https://huggingface.co", 2 ** 52
+REPO = re.compile(r"[\w.\-]+/[\w.\-]+")
+PICS = (".jpg", ".jpeg", ".png", ".webp")
+hf_seen: dict[str, tuple[float, dict]] = {}        # репо → (когда, папки)
+hf_heads: dict[str, dict] = {}                     # sha256 → что внутри файла
+
+
+def hf_headers() -> dict:
+    t = (os.environ.get("HF_TOKEN") or "").strip()
+    return {**UA, "Authorization": f"Bearer {t}"} if t else dict(UA)
+
+
+def hf_repo(text: str) -> str:
+    """Принимаем и «кто/репо», и ссылку на страницу."""
+    text = re.sub(r"^https?://huggingface\.co/", "", str(text or "").strip()).split("?")[0].strip("/")
+    text = "/".join(text.split("/")[:2])
+    if not REPO.fullmatch(text) or ".." in text:
+        raise Oops("название репо выглядит так: кто/название")
+    return text
+
+
+def hf_get(url: str, more: dict | None = None):
+    for n in range(3):
+        try:
+            r = requests.get(url, headers={**hf_headers(), **(more or {})}, timeout=(10, 25))
+        except requests.RequestException:
+            if n == 2:
+                raise Oops("Hugging Face не отвечает, попробуй ещё раз")
+            time.sleep(1 + n)
+            continue
+        if r.status_code == 429 or r.status_code >= 500:
+            time.sleep(2 * (n + 1))
+            continue
+        if r.status_code in (401, 403, 404):
+            raise Oops("Hugging Face не нашёл этот репо или он закрытый" + (": проверь название и права ключа HF" if os.environ.get("HF_TOKEN") else ", а ключа HF здесь нет"))
+        if r.status_code not in (200, 206):
+            raise Oops(f"Hugging Face ответил {r.status_code}")
+        return r
+    raise Oops("Hugging Face просит подождать, попробуй через минуту")
+
+
+def hf_url(repo: str, path: str) -> str:
+    return f"{HF}/{repo}/resolve/main/{quote(path)}"
+
+
+KREA_KEYS = re.compile(r"(?:^|[._])blocks[._]\d+[._]attn[._](?:gate|w[qkvo])(?:[._]|$)|txtfusion|txtmlp|text_fusion|transformer_blocks[._]\d+[._]ff[._]gate")
+OTHERS = ((r"double_blocks|single_transformer_blocks|single_blocks", "Flux"), (r"noise_refiner|context_refiner", "Z-Image"), (r"img_mlp|txt_mlp", "Qwen Image"),
+          (r"cross_attn|ffn[._]", "Wan"), (r"joint_blocks", "SD 3"), (r"lora_te2_|text_encoder_2|add_embedding|label_emb|transformer_blocks[._]9[._]", "SDXL"), (r"input_blocks|down_blocks|lora_te_", "SD 1.5"))
+
+
+def hf_base(keys: list, md: dict) -> str:
+    """Под какую модель лора: по названиям слоёв, это надёжнее имени файла. Пусто = не узнали."""
+    if not any(re.search(r"lora|lokr|loha|hada|dora", k, re.I) for k in keys):
+        return "другое, это не лора"
+    text = "\n".join(keys)
+    if KREA_KEYS.search(text):
+        return "Krea 2"
+    said = " ".join(str(md.get(k) or "") for k in ("ss_base_model_version", "modelspec.architecture", "base_model")).lower()
+    if re.search(r"krea[-_ /]*2", said):
+        return "Krea 2"
+    return next((n for rx, n in OTHERS if re.search(rx, text)), "")
+
+
+def hf_head(repo: str, path: str, sha: str) -> dict:
+    """Начало файла, пара сотен КБ: модель, слова и подписи. Саму лору ради этого не качаем."""
+    if sha in hf_heads:
+        return hf_heads[sha]
+    out = {"base": "", "words": [], "tags": []}
+    url = hf_url(repo, path)
+    size = struct.unpack("<Q", hf_get(url, {"Range": "bytes=0-7"}).content[:8])[0]
+    if size > 16 * 1024 ** 2:
+        return out
+    try:
+        d = json.loads(hf_get(url, {"Range": f"bytes=8-{7 + size}"}).content[:size])
+    except ValueError:
+        return out
+    md = d.pop("__metadata__", None) or {}
+    out["base"] = hf_base(list(d), md)
+    for k, v in md.items():
+        if re.search(r"trigger|activation|trained_?words", k, re.I) and isinstance(v, str) and v.strip():
+            try:
+                j = json.loads(v)
+            except ValueError:
+                j = v
+            out["words"] += [w.strip(" ,\n") for w in (j if isinstance(j, list) else [j]) if isinstance(w, str) and 0 < len(w.strip(" ,\n")) <= 200]
+    try:                                      # kohya пишет, какие подписи были у картинок и сколько раз
+        n: dict[str, int] = {}
+        for part in json.loads(md.get("ss_tag_frequency") or "{}").values():
+            for t, c in part.items():
+                n[t.strip()] = n.get(t.strip(), 0) + int(c)
+        out["tags"] = [t for t in sorted(n, key=lambda t: -n[t]) if t and len(t) < 120][:15]
+    except (ValueError, TypeError, AttributeError):
+        pass
+    out["words"] = list(dict.fromkeys(out["words"]))[:12]
+    hf_heads[sha] = out
+    return out
+
+
+def hf_folders(repo: str, fresh: bool = False) -> dict:
+    """Папки репо в том же виде, что папки civitai: странице всё равно, откуда лора."""
+    repo = hf_repo(repo)
+    with lock:
+        hit = hf_seen.get(repo)
+    if hit and not fresh and time.time() - hit[0] < FRESH:
+        return hit[1]
+    tree, url = [], f"{HF}/api/models/{repo}/tree/main?recursive=true"
+    for _ in range(10):
+        r = hf_get(url)
+        tree += [x for x in r.json() if x.get("type") == "file"]
+        url = (r.links.get("next") or {}).get("url") or ""
+        if urlparse(url).hostname != "huggingface.co":
+            break
+    paths = {x["path"]: x for x in tree}
+    loras = [x for x in tree if x["path"].lower().endswith(".safetensors") and x.get("size", 0) > 10000][:1000]
+
+    def one(x: dict) -> dict:
+        path, stem = x["path"], os.path.splitext(x["path"])[0]
+        sha = str((x.get("lfs") or {}).get("oid") or "")
+        n = HF_BASE + int((sha or hashlib.sha256(f"{repo}/{path}/{x.get('oid')}".encode()).hexdigest())[:12], 16)
+        bad = ""
+        try:
+            h = hf_head(repo, path, sha or str(n))
+        except Oops:                          # одна лора не прочиталась: остальные из-за неё не прячем
+            h, bad = {"base": "", "words": [], "tags": []}, "не смог прочитать начало файла"
+        text = ""
+        if stem + ".txt" in paths and paths[stem + ".txt"].get("size", 0) < 100_000:
+            try:
+                text = hf_get(hf_url(repo, stem + ".txt")).content.decode("utf-8", "replace").strip("\ufeff \r\n")
+            except Oops:
+                pass
+        lines = [w.strip(" ,\t") for w in text.splitlines() if w.strip(" ,\t")]
+        words = lines if lines and len(lines) <= 12 and all(len(w) <= 200 for w in lines) else []      # длинный текст это описание, а не слова
+        pics = sorted((p for p in paths if p.lower().endswith(PICS) and re.fullmatch(re.escape(stem) + r"(?:[ ._\-(]*\d+\)?|\.preview)?", os.path.splitext(p)[0])), key=lambda p: (len(p), p))[:12]
+        name = os.path.basename(path)
+        v = {"id": n, "name": "", "base": h["base"], "words": list(dict.fromkeys(words + h["words"]))[:12], "paid": "", "img": hf_pic(repo, pics[0], 450) if pics else None,
+             "files": [{"id": n, "name": name, "mb": round(x["size"] / 1048576, 1), "primary": True, "url": hf_url(repo, path), "sha": sha}]}
+        t = os.path.splitext(name)[0]
+        with lock:
+            known[n] = {"model": n, "title": t, "kind": "lora", "version": v, "hf": {"repo": repo, "path": path, "text": "" if words else text, "tags": h["tags"], "pics": pics, "bad": bad}}
+        return {"id": n, "name": t, "type": "LORA", "kind": "lora", "best": n, "hf": f"{HF}/{repo}/blob/main/{quote(path)}",
+                "versions": [{**v, "files": [{k: f[k] for k in ("id", "name", "mb")} for f in v["files"]]}]}
+
+    with ThreadPoolExecutor(8) as pool:
+        got = list(pool.map(one, loras))
+    dirs: dict[str, list] = {}
+    for x, m in zip(loras, got):
+        dirs.setdefault(os.path.dirname(x["path"]), []).append(m)
+    out = {"repo": repo, "folders": [{"id": "hf:" + d, "name": d or "Без папки", "items": dirs[d]} for d in sorted(dirs, key=str.lower)]}
+    with lock:
+        hf_seen[repo] = (time.time(), out)
+    return out
+
+
+def hf_pic(repo: str, path: str, w: int) -> dict:
+    return {"url": f"../sudcol/hf/pic?repo={quote(repo, safe='')}&path={quote(path, safe='')}&w={w}", "adult": False}
+
+
+def hf_shot(repo: str, path: str, w: int) -> bytes:
+    """Картинка закрытого репо: браузеру её не открыть, отдаём сами и сразу уменьшенной."""
+    from PIL import Image, ImageOps
+    if not path.lower().endswith(PICS) or ".." in path:
+        raise Oops("это не картинка")
+    raw = hf_get(hf_url(hf_repo(repo), path)).content
+    try:
+        im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+    except Exception:
+        raise Oops("картинка не читается")
+    im.thumbnail((w, w * 2))
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=86)
+    return b.getvalue()
+
+
+def hf_info(mid: int, repo: str) -> dict:
+    k = hf_known(mid, repo)
+    h, esc = k["hf"], html.escape
+    about = f"<p>{esc(h['text'])}</p>".replace("\n", "<br>") if h["text"] else ""
+    if h["tags"]:
+        about += "<h3>Чем подписывали картинки при обучении</h3><p>Чаще всего. Триггер-слово обычно среди первых.</p><p>" + esc(", ".join(h["tags"])) + "</p>"
+    if h["bad"]:
+        about += f"<p>{esc(h['bad'])}</p>"
+    return {"id": mid, "name": k["title"], "about": about or "<p>Описания рядом с файлом нет. Положи в репо текстовый файл с тем же именем, и он появится здесь.</p>", "author": h["repo"], "tags": [], "downloads": 0, "likes": 0, "versions": {}}
+
+
+def hf_known(n: int, repo: str) -> dict:
+    """После нового пода страница помнит лору, а мы ещё нет: перечитаем репо."""
+    if n not in known:
+        if not repo:
+            raise Oops("эта лора из репо Hugging Face, а его название не вписано в настройках")
+        hf_folders(repo)
+        if n not in known:                    # файл могли залить только что
+            hf_folders(repo, True)
+    if n not in known:
+        raise Oops("в репо на Hugging Face этого файла больше нет")
+    return known[n]
+
+
+def hf_shots(mid: int, repo: str) -> dict:
+    h = hf_known(mid, repo)["hf"]
+    return {"items": [{"id": i, "thumb": hf_pic(h["repo"], p, 450)["url"], "big": hf_pic(h["repo"], p, 1600)["url"], "video": False, "adult": False, "user": "", "w": 1, "h": 1, "likes": 0, "meta": None} for i, p in enumerate(h["pics"])], "next": ""}
+
+
+def fix_keys(path: str) -> None:
+    """Часть лор (их пишет PEFT) зовёт слои base_model.model.…: Neo таких имён не знает и молча рисует без лоры. Правим имена, веса те же."""
+    pre = "base_model.model."
+    with open(path, "rb") as f:
+        size = struct.unpack("<Q", f.read(8))[0]
+        if size > 16 * 1024 ** 2:
+            return
+        d = json.loads(f.read(size))
+        keys = [k for k in d if k.startswith(pre)]
+        if not keys or not KREA_KEYS.search("\n".join(keys)):
+            return
+        head = json.dumps({("diffusion_model." + re.sub(r"^(?:diffusion_model|transformer)\.", "", k[len(pre):])) if k.startswith(pre) else k: v for k, v in d.items()}, separators=(",", ":")).encode()
+        head += b" " * (-len(head) % 8)
+        with open(path + ".fix", "wb") as w:
+            w.write(struct.pack("<Q", len(head)) + head)
+            shutil.copyfileobj(f, w, 1 << 22)
+    os.replace(path + ".fix", path)
+
+
 # ───────── диск ─────────
 def folder(kind: str) -> str:
     o = shared.cmd_opts
@@ -376,7 +603,9 @@ def fetch(j: dict) -> None:
             raise Oops("такой файл уже есть")
         tmp = os.path.join(d, f".{j['id']}.part")
         u = urlparse(f["url"] or "")
-        if u.scheme != "https" or u.hostname not in HOSTS:
+        hf = info.get("hf")
+        who = "Hugging Face" if hf else "civitai"
+        if u.scheme != "https" or u.hostname not in (("huggingface.co",) if hf else HOSTS):
             raise Oops("странный адрес файла")
         j["state"], sha = "run", hashlib.sha256()
         if DEMO and kind == "ckpt":           # тренажёр: 12 ГБ качаем понарошку, на диск ляжет пустышка
@@ -392,12 +621,12 @@ def fetch(j: dict) -> None:
                 json.dump({"sud": {"file": name, "model": info["model"], "version": v["id"], "file_id": f["id"], "title": info["title"], "words": v["words"], "vname": v["name"], "img": v["img"]}}, w, ensure_ascii=False)
             j["state"] = "ok"
             return
-        # requests сам убирает ключ из заголовков, когда civitai перекидывает на чужое хранилище
-        with requests.get(f["url"], headers=headers(), stream=True, timeout=(20, 60)) as r:
+        # requests сам убирает ключ из заголовков, когда сайт перекидывает на чужое хранилище
+        with requests.get(f["url"], headers=hf_headers() if hf else headers(), stream=True, timeout=(20, 60)) as r:
             if r.status_code in (401, 403):
-                raise Oops("civitai не отдаёт файл: платный или закрыт автором")
+                raise Oops("Hugging Face не отдаёт файл: проверь ключ HF" if hf else "civitai не отдаёт файл: платный или закрыт автором")
             if r.status_code != 200 or "text/html" in r.headers.get("content-type", ""):
-                raise Oops(f"civitai не отдал файл ({r.status_code})")
+                raise Oops(f"{who} не отдал файл ({r.status_code})")
             total = int(r.headers.get("content-length") or f["mb"] * 1048576)
             j["total"] = total
             if MAX_MB and total > MAX_MB * 1048576:
@@ -413,14 +642,20 @@ def fetch(j: dict) -> None:
                     j["done"] += len(chunk)
         if f["sha"] and sha.hexdigest() != f["sha"]:
             raise Oops("файл скачался с ошибкой, попробуй ещё раз")
+        if kind == "lora":
+            try:
+                fix_keys(tmp)
+            except (ValueError, struct.error):
+                pass                          # не разобрали заголовок: оставляем файл как есть
         stem = os.path.splitext(name)[0]
         if v["img"]:
             try:
-                p = requests.get(v["img"]["url"], headers=UA, timeout=20)
-                if p.ok and p.headers.get("content-type", "").startswith("image/"):
+                p = None if hf else requests.get(v["img"]["url"], headers=UA, timeout=20)
+                shot = hf_shot(hf["repo"], hf["pics"][0], 450) if hf else p.content if p.ok and p.headers.get("content-type", "").startswith("image/") else b""
+                if shot:
                     with open(os.path.join(d, stem + ".preview.jpg"), "wb") as w:
-                        w.write(p.content)
-            except requests.RequestException:
+                        w.write(shot)
+            except (requests.RequestException, Oops):
                 pass
         os.replace(tmp, os.path.join(d, name))
         with open(os.path.join(d, stem + ".json"), "w", encoding="utf-8") as w:
@@ -439,8 +674,9 @@ def fetch(j: dict) -> None:
         j["state"], j["error"] = "err", f"сбой: {type(e).__name__}"
     finally:
         j["end"] = time.time()
-        if tmp and os.path.exists(tmp):
-            os.remove(tmp)
+        for x in (tmp, f"{tmp}.fix"):
+            if tmp and os.path.exists(x):
+                os.remove(x)
 
 
 def state() -> dict:
@@ -478,7 +714,7 @@ def job(version: int) -> dict | None:
         return next((j for j in reversed(list(jobs.values())) if j["version"] == version), None)
 
 
-def want(model: int, version: int, file: int = 0) -> None:
+def want(model: int, version: int, file: int = 0, repo: str = "") -> None:
     """Нужна эта версия: нет на диске и не качается → в очередь. После нового пода страница помнит лоры, а мы о них ещё не знаем: спросим civitai."""
     if file:                                  # чекпоинт: важна не только версия, но и сжатие
         with lock:
@@ -490,12 +726,14 @@ def want(model: int, version: int, file: int = 0) -> None:
         j = job(version)
         if find(version) or (j and not j.get("end")):
             return
-    if version not in known:
+    if version >= HF_BASE:
+        hf_known(version, repo)
+    elif version not in known:
         for m in api("v1/models", {"ids": str(model), "nsfw": "true", "limit": 1}).get("items") or []:
             slim(m)
     k = known.get(version)
     if not k or not k["version"]["files"]:
-        raise Oops("на civitai её больше нет")
+        raise Oops("на сайте её больше нет")
     enqueue(version, file or k["version"]["files"][0]["id"])
 
 
@@ -521,12 +759,20 @@ def on_app(_, app: FastAPI):
         return guard(lambda: collection(id, fresh))
 
     @app.get("/sudcol/info")
-    def _info(model: int):
-        return guard(lambda: info(model))
+    def _info(model: int, repo: str = ""):
+        return guard(lambda: hf_info(model, repo) if model >= HF_BASE else info(model))
+
+    @app.get("/sudcol/hf")
+    def _hf(repo: str, fresh: bool = False):
+        return guard(lambda: hf_folders(repo, fresh))
+
+    @app.get("/sudcol/hf/pic")
+    def _hf_pic(repo: str, path: str, w: int = 450):
+        return guard(lambda: Response(hf_shot(repo, path, 1600 if w > 450 else 450), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"}))
 
     @app.get("/sudcol/gallery")
-    def _gallery(model: int, version: int = 0, sort: str = "", author: str = "", prompts: bool = False, cursor: str = ""):
-        return guard(lambda: gallery(model, version, sort, author, prompts, cursor))
+    def _gallery(model: int, version: int = 0, sort: str = "", author: str = "", prompts: bool = False, cursor: str = "", repo: str = ""):
+        return guard(lambda: hf_shots(model, repo) if model >= HF_BASE else gallery(model, version, sort, author, prompts, cursor))
 
     @app.get("/sudcol/images")
     def _images(id: int, cursor: str = ""):
@@ -592,11 +838,11 @@ def on_app(_, app: FastAPI):
         return guard(go)
 
     @app.post("/sudcol/want")
-    def _want(model: int = Body(...), version: int = Body(...), file: int = Body(0), x_sudcol: str = Header("")):
+    def _want(model: int = Body(...), version: int = Body(...), file: int = Body(0), repo: str = Body(""), x_sudcol: str = Header("")):
         def go():
             if not x_sudcol:
                 raise Oops("нет доступа")
-            want(model, version, file)
+            want(model, version, file, repo)
             return {"ok": True}
         return guard(go)
 

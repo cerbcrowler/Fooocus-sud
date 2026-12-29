@@ -266,7 +266,7 @@
         if (inCkpt) inCkpt();
         if (disk.jobs.some((j) => !j.end)) diskTimer = later.set(pull, 1000);
     }
-    async function want(l) { try { await col('want', { model: l.model, version: l.version }); } catch (e) { oops(`Лора «${l.name}»: ${e.message}`); if (inPicker) inPicker.say(e.message); } pull(); }
+    async function want(l) { try { await col('want', { model: l.model, version: l.version, repo: U.hf || '' }); } catch (e) { oops(`Лора «${l.name}»: ${e.message}`); if (inPicker) inPicker.say(e.message); } pull(); }
 
     // триггер-слова живут в самом промпте: видно и можно поправить руками
     let areaNow = $('prompt'); const area = () => areaNow, inPrompt = (x) => area().value.toLowerCase().includes(Wild.token(x.name).toLowerCase()), hasWord = (w) => area().value.includes(w);
@@ -513,7 +513,17 @@
     }
     const blurred = () => { try { return localStorage.getItem('sudcol-hide') === '1'; } catch { return false; } };       // общая настройка с «Моими коллекциями»
     const blur = (on) => { try { localStorage.setItem('sudcol-hide', on ? '1' : '0'); } catch { /* приватный режим */ } document.body.classList.toggle('blur', on); };
-    const shelf = { cols: [], items: new Map(), at: 0 };                          // папки civitai, пока открыта страница
+    const shelf = { cols: [], items: new Map(), at: 0, hf: null };                // папки civitai и HF, пока открыта страница
+    // лоры из своего репо на Hugging Face: номера у них от 2^52, у civitai меньше
+    const fromHF = (l) => (l.model || l.id) >= 2 ** 52, hfClear = () => { for (const c of shelf.hf || []) shelf.items.delete(c.id); shelf.hf = null; };
+    async function hfLoad(fresh) {
+        if (!U.hf) { hfClear(); return null; }
+        if (shelf.hf && !fresh) return null;
+        const repo = U.hf, r = await col(`hf?repo=${encodeURIComponent(repo)}${fresh ? '&fresh=true' : ''}`);
+        if (repo !== U.hf) return null;
+        hfClear(); shelf.hf = r.folders.map((f) => ({ id: f.id, name: f.name, hf: true })); for (const f of r.folders) shelf.items.set(f.id, f.items);
+        return r;
+    }
     // ───── чекпоинты: качаем только по кнопке, они по 12 ГБ ─────
     const loadBox = el('div', { className: 'loads' });
     let inCkpt = null, seenJobs = new Map(), fresh = null;                         // открытое окно чекпоинта · чьи загрузки уже видели · только что скачанный
@@ -613,7 +623,7 @@
         const chips = el('div', { className: 'pills dirs' }), grid = el('div', { className: 'lgrid' }), msg = el('div', { className: 'hint', role: 'status' });
         const held = big && shelfBox();
         const inp = el('input', { type: 'search', placeholder: 'Поиск по названию и словам', ariaLabel: big ? 'Поиск чекпоинта' : 'Поиск лоры', on: { input: () => { find = inp.value.trim().toLowerCase(); fill(); } } });
-        const re = icon('reload', 'Перечитать папки с civitai', () => load(true)), eye = icon('eye', 'Показать или спрятать папки', () => { edit = !edit; eye.classList.toggle('on', edit); tabs(); });
+        const re = icon('reload', 'Перечитать папки', () => load(true)), eye = icon('eye', 'Показать или спрятать папки', () => { edit = !edit; eye.classList.toggle('on', edit); tabs(); });
         const bl = el('button', { type: 'button', className: 'pill', textContent: 'Размыть 18+', on: { click: () => { blur(!blurred()); bl.classList.toggle('on', blurred()); } } });
         bl.classList.toggle('on', blurred());
         const d = dialog(big ? 'Мои чекпоинты' : 'Мои лоры', 'pick', el('div', { className: 'bar2' }, inp, re, eye, bl), held && held.box, chips, msg, grid);
@@ -621,15 +631,15 @@
         let count = disk.local.length;
         inPicker = { marks: () => { marks.forEach((f) => f()); if (held) { held.draw(); if (count !== disk.local.length) { count = disk.local.length; held.read(); } } }, say: (t) => { msg.textContent = t; } };
         d.addEventListener('close', () => { live = false; inPicker = null; delete cards.disk; });
-        const good = (m) => m.kind === kind && m.versions.some((v) => krea(v) && v.files.length);
+        const good = (m) => m.kind === kind && (m.hf || m.versions.some((v) => krea(v) && v.files.length));
         const list = (id) => (shelf.items.get(id) || []).filter(good);
-        const dirs = () => shelf.cols.filter((c) => list(c.id).length);
+        const dirs = () => [...(shelf.hf || []), ...shelf.cols].filter((c) => list(c.id).length);
         const tabs = () => {
             const shown = dirs().filter((c) => edit || !hidden.has(c.id));
             if (cur && !shown.some((c) => c.id === cur) && shelf.done) cur = 0;
             const one = (id, name, n) => el('button', { type: 'button', className: 'pill' + (edit && id ? (hidden.has(id) ? ' gone' : ' on') : !edit && id === cur ? ' on' : ''), title: edit ? 'Нажми, чтобы спрятать или вернуть' : '', on: { click: () => {
                 if (edit && id) { if (!hidden.delete(id)) hidden.add(id); mem.set(NO, [...hidden]); tabs(); fill(); } else { cur = id; mem.set(DIR, id); tabs(); fill(); grid.scrollTop = 0; }
-            } } }, name, el('small', { textContent: ' ' + n }));
+            } } }, name, el('small', { textContent: (String(id).startsWith('hf:') ? ' HF ' : ' ') + n }));
             const all = new Set(dirs().filter((c) => !hidden.has(c.id)).flatMap((c) => list(c.id).map((m) => m.id)));
             chips.replaceChildren(one(0, 'Все', all.size), ...shown.map((c) => one(c.id, c.name, list(c.id).length)));
             const now = chips.querySelector('.on');
@@ -648,7 +658,11 @@
         };
         const tile = (m) => {
             if (big) return ctile(m);
-            const vs = m.versions.filter((x) => krea(x) && x.files.length), at = (id) => vs.find((x) => x.id === id), mine = () => U.loras.filter((l) => l.model === m.id);
+            if (m.hf && alien(m.versions[0])) {                                    // под другую модель: видно, но в список не встанет
+                const v = m.versions[0], say = () => { msg.textContent = `«${m.name}» под ${v.base}, с Krea 2 она не заработает`; };
+                return el('div', { className: 'tile alien' }, el('button', { type: 'button', className: 'tpick', title: 'Не под Krea 2', on: { click: say } }, pic(v.img, 'big'), el('span', { className: 'tn', textContent: m.name }), el('span', { className: 'tst', textContent: 'под ' + v.base })));
+            }
+            const vs = m.versions.filter((x) => (m.hf || krea(x)) && x.files.length), at = (id) => vs.find((x) => x.id === id), mine = () => U.loras.filter((l) => l.model === m.id);
             let v = at(chosen.get(m.id)) || at((mine()[0] || {}).version) || at(m.best) || vs[0], img = face(m.id, v.img, 'big');
             const now = () => U.loras.find((l) => l.version === v.id);
             const st = el('span', { className: 'tst' }), b = el('button', { type: 'button', className: 'tpick', on: { click: () => { const l = now(); chosen.set(m.id, v.id); if (l) dropLora(l); else addLora(m, v); f(); } } }, img, el('span', { className: 'tn', textContent: m.name }), st);
@@ -656,7 +670,7 @@
             const f = () => {
                 const l = now(), j = jobOf(v.id), more = mine().length - (l ? 1 : 0);
                 b.classList.toggle('on', !!l); b.ariaPressed = !!l; b.title = (l ? 'Убрать из списка' : 'Добавить в список') + (sel ? ': ' + v.name : '');
-                st.textContent = [l && 'в списке', more > 0 && (l ? 'и ещё ' + more : 'в списке другая'), fileOf(v.id) ? 'скачана' : j && !j.end ? (j.total ? Math.round(100 * j.done / j.total) + '%' : 'ждёт') : j && j.error ? 'не скачалась' : size(v.files[0].mb), v.paid].filter(Boolean).join(' · ');
+                st.textContent = [l && 'в списке', more > 0 && (l ? 'и ещё ' + more : 'в списке другая'), fileOf(v.id) ? 'скачана' : j && !j.end ? (j.total ? Math.round(100 * j.done / j.total) + '%' : 'ждёт') : j && j.error ? 'не скачалась' : size(v.files[0].mb), v.paid, m.hf && !v.base && 'модель не узнал'].filter(Boolean).join(' · ');
                 if (sel) { vs.forEach((x, i) => { const t = (U.loras.some((q) => q.version === x.id) ? '✓ ' : '') + x.name + ' · ' + x.base; if (sel.options[i].textContent !== t) sel.options[i].textContent = t; }); sel.value = v.id; }
             };
             marks.set(m.id, f); f();
@@ -665,19 +679,22 @@
         const fill = () => {
             const src = cur ? list(cur) : dirs().filter((c) => !hidden.has(c.id)).flatMap((c) => list(c.id));
             const uniq = [...new Map(src.map((m) => [m.id, m])).values()].filter((m) => !find || m.name.toLowerCase().includes(find) || m.versions.some((v) => v.name.toLowerCase().includes(find) || v.words.some((w) => w.toLowerCase().includes(find))));
+            uniq.sort((a, b) => (a.hf && alien(a.versions[0]) ? 1 : 0) - (b.hf && alien(b.versions[0]) ? 1 : 0));
             marks.clear(); grid.replaceChildren(...uniq.map(tile));
             if (shelf.done) msg.textContent = uniq.length ? '' : find ? 'Ничего не нашлось' : (big ? 'Чекпоинтов' : 'Лор') + ' под Krea 2 в папках нет';
         };
         async function load(fresh) {
-            re.disabled = true; shelf.done = false;
+            re.disabled = true; shelf.done = false; let bad = '';
+            const hug = big ? null : hfLoad(fresh).then((r) => { if (r && live) { tabs(); if (!cur || String(cur).startsWith('hf:')) fill(); } }, (e) => { bad = e.message; });      // civitai и HF друг друга не ждут
             try {
                 if (fresh || !shelf.cols.length) shelf.cols = (await col('collections')).filter((c) => c.type === 'Model');
                 const q = [...shelf.cols].sort((a, b) => (b.id === cur) - (a.id === cur)); let n = 0;
                 const go = async () => { for (let c; live && (c = q.shift());) { if (fresh || !shelf.items.has(c.id)) shelf.items.set(c.id, await col(`items?id=${c.id}${fresh ? '&fresh=true' : ''}`)); n++; msg.textContent = `Читаю папки с civitai: ${n} из ${shelf.cols.length}`; tabs(); if (!cur || c.id === cur) fill(); } };
                 await Promise.all([go(), go()]);
-                shelf.done = true; msg.textContent = '';
+                await hug; shelf.done = true; msg.textContent = '';
                 if (live) { tabs(); fill(); }
-            } catch (e) { msg.textContent = e.message; }
+                if (bad) msg.textContent = 'Папки с Hugging Face: ' + bad;
+            } catch (e) { await hug; msg.textContent = [e.message, bad && 'Hugging Face: ' + bad].filter(Boolean).join('. '); }
             re.disabled = false;
         }
         load(false); pull();
@@ -714,7 +731,8 @@
         document.addEventListener('selectionchange', sel);
         const d = dialog(l.name, 'about', el('div', { className: 'dbody' }, ver, groupPick(l), faceBox(l), el('h3', { textContent: 'Триггер-слова' }), el('div', { className: 'hint', textContent: 'Нажми, и слово встанет в промпт. Нажми ещё раз, и уйдёт.' }), chips,
             el('div', { className: 'bar2' }, inp, el('button', { type: 'button', className: 'btn', textContent: 'Запомнить', on: { click: keep } })), shots, el('h3', { textContent: 'Описание' }), text,
-            el('a', { className: 'btn', href: `https://civitai.red/models/${Number(l.model)}?modelVersionId=${Number(l.version)}`, target: '_blank', rel: 'noopener noreferrer', textContent: 'Открыть на civitai' })));
+            el('a', fromHF(l) ? { className: 'btn', href: 'https://huggingface.co/' + (U.hf || ''), target: '_blank', rel: 'noopener noreferrer', textContent: 'Открыть репо на Hugging Face' }
+                : { className: 'btn', href: `https://civitai.red/models/${Number(l.model)}?modelVersionId=${Number(l.version)}`, target: '_blank', rel: 'noopener noreferrer', textContent: 'Открыть на civitai' })));
         d.addEventListener('close', () => document.removeEventListener('selectionchange', sel));
         draw();
         m = m || [...shelf.items.values()].flat().find((x) => x.id === l.model);
@@ -841,10 +859,10 @@
         return box;
     }
     function story(model, version, text, shots) {                                  // описание и примеры картинок
-        const mine = text.turn = (text.turn || 0) + 1, ok = () => text.turn === mine;
+        const mine = text.turn = (text.turn || 0) + 1, ok = () => text.turn === mine, tail = fromHF({ model }) ? '&repo=' + encodeURIComponent(U.hf || '') : '';
         text.className = 'hint'; text.textContent = 'Читаю описание…'; shots.replaceChildren();
-        col('info?model=' + model).then((i) => { if (!ok()) return; const v = i.versions[version]; text.className = ''; text.replaceChildren(...(v && v.about ? [el('h4', { textContent: 'Об этой версии' }), safe(v.about)] : []), i.about ? safe(i.about) : 'Автор ничего не написал.'); }, (e) => { text.textContent = e.message; });
-        col(`gallery?model=${model}&version=${version}`).then((g) => { if (ok()) shots.replaceChildren(...g.items.slice(0, 12).map((x) => el('a', { href: x.big, target: '_blank', rel: 'noopener noreferrer', title: 'Открыть крупно' }, pic({ url: x.thumb, adult: x.adult }, 'shot')))); }, () => { /* без примеров */ });
+        col('info?model=' + model + tail).then((i) => { if (!ok()) return; const v = i.versions[version]; text.className = ''; text.replaceChildren(...(v && v.about ? [el('h4', { textContent: 'Об этой версии' }), safe(v.about)] : []), i.about ? safe(i.about) : 'Автор ничего не написал.'); }, (e) => { text.textContent = e.message; });
+        col(`gallery?model=${model}&version=${version}${tail}`).then((g) => { if (ok()) shots.replaceChildren(...g.items.slice(0, 12).map((x) => el('a', { href: x.big, target: '_blank', rel: 'noopener noreferrer', title: 'Открыть крупно' }, pic({ url: x.thumb, adult: x.adult }, 'shot')))); }, () => { /* без примеров */ });
     }
 
     // ───── картинка ─────
@@ -935,7 +953,7 @@
     window.SudcolHost = {
         album: myShots,
         face: (model, img) => face(model, img, ''),                                // своё превью лоры вместо картинки с civitai
-        base: '../sudcol/', label: 'В лоры', early: true, word: addWord, changed: async () => { await pull(); try { S = await call('refresh', {}); settle(); put('model'); } catch { /* покажет следующий опрос */ } }, blur, edited: () => { shelf.cols = []; shelf.items.clear(); },
+        base: '../sudcol/', label: 'В лоры', early: true, word: addWord, changed: async () => { await pull(); try { S = await call('refresh', {}); settle(); put('model'); } catch { /* покажет следующий опрос */ } }, blur, edited: () => { shelf.cols = []; shelf.items.clear(); shelf.hf = null; },
         weight: (id, ver) => U.loras.find((l) => (ver ? l.version === ver : l.model === id))?.weight, has: (x) => !!inList(x)?.on,
         weigh: (x, n) => { inList(x).weight = fit(n, -100, 100, 0.01); save(); put('loras'); },
         drop: (x) => { dropLora(inList(x)); return 'Убрал из карточки «Лоры»'; },
@@ -1011,6 +1029,23 @@
         if (!ask) return [hint('В меню браузера ⋮ выбери «Установить» или «Добавить на главный экран». Если уже установлено, открой по значку.')];
         return [el('button', { className: 'btn', type: 'button', textContent: 'Установить', on: { click: async () => { const e = ask; ask = null; e.prompt(); await e.userChoice; const b = $('inst'); if (b) b.replaceChildren(...install()); } } }), hint('Своё окно и значок, без адресной строки и вкладок.')];
     }
+    function hfBox() {                                                             // репо одно на все устройства, едет в общем списке лор
+        const inp = el('input', { type: 'text', value: U.hf || '', placeholder: 'кто/название репо или ссылка', ariaLabel: 'Репо с лорами на Hugging Face', autocapitalize: 'off', spellcheck: false, on: { keydown: (e) => { if (e.key === 'Enter') go(); } } });
+        const say = el('div', { className: 'hint', role: 'status', textContent: 'Папки из этого репо появятся в окне «Мои лоры». Ключ к закрытому репо сюда не вписывай.' }), b = el('button', { type: 'button', className: 'btn', textContent: 'Сохранить', on: { click: () => go() } });
+        async function go() {
+            const t = inp.value.trim().replace(/^https?:\/\/huggingface\.co\//, '').split('?')[0].split('/').filter(Boolean).slice(0, 2).join('/');
+            if (t && !/^[\w.-]+\/[\w.-]+$/.test(t)) { say.textContent = 'Название репо выглядит так: кто/название'; return; }
+            inp.value = t; hfClear(); U.hf = t; save(); capture();
+            if (!t) { say.textContent = 'Папок с Hugging Face больше не будет. Лоры в списке остались.'; return; }
+            b.disabled = true; say.textContent = 'Читаю репо…';
+            try {
+                const r = await hfLoad(true), all = r.folders.flatMap((f) => f.items), no = all.filter((m) => alien(m.versions[0])).length;
+                say.textContent = all.length ? `Готово. Папок: ${r.folders.length}, лор: ${all.length}` + (no ? `, из них не под Krea 2: ${no}` : '') : 'Репо открылся, но файлов .safetensors в нём пока нет';
+            } catch (e) { say.textContent = 'Название запомнил. ' + e.message; }
+            b.disabled = false;
+        }
+        return el('div', {}, el('div', { className: 'bar2' }, inp, b), say);
+    }
     function settings() {
         const check = (t, on, fn) => el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: on, on: { change: (e) => fn(e.target.checked) } }), t);
         const vol = el('input', { type: 'range', min: 5, max: 100, step: 5, id: 'vol', on: { input: () => { P.volume = Number(vol.value); out.textContent = P.volume + '%'; keepP(); }, change: () => chime() } });
@@ -1022,6 +1057,7 @@
             el('h3', { textContent: 'Звук' }), check('Звук, когда вся очередь нарисована', P.sound, (v) => { P.sound = v; more.hidden = !v; keepP(); if (v) chime(); }), more,
             el('h3', { textContent: 'Вид' }), check('Размыть 18+ в папках и примерах', blurred(), blur),
             el('h3', { textContent: 'Свои превью лор' }), vault(),
+            el('h3', { textContent: 'Лоры с Hugging Face' }), hfBox(),
             el('h3', { textContent: 'Приложение' }), el('div', { id: 'inst', className: 'inst' }, ...install()),
             el('div', { className: 'hint', textContent: 'Настройки помнит этот браузер.' })));
     }
@@ -1743,6 +1779,7 @@ await past(); buttons(); show();                                           // с
         for (const g of groups) if (g.id) o['g:' + g.id] = { name: g.name, hue: g.hue };
         for (const k in place) o['p:' + k] = place[k];
         for (const l of U.loras) o['l:' + l.version] = loraRec(l);
+        if (U.hf || share.recs.hf) o.hf = U.hf || '';                              // репо с лорами на HF
         return o;
     }
     const orders = () => [['go', 'g:', groups.filter((g) => g.id).map((g) => String(g.id))], ['lo', 'l:', [...new Set(U.loras.map((l) => String(l.version)))]]];
@@ -1762,6 +1799,7 @@ await past(); buttons(); show();                                           // с
         groups = [...inOrder(r, 'go', 'g:').map((id) => Object.assign(groups.find((g) => g.id === id) || { id, shut: false, muted: [] }, r['g:' + id].v)), groups.find((g) => !g.id)];
         U.loras = inOrder(r, 'lo', 'l:').map((v) => Object.assign(U.loras.find((l) => String(l.version) === v) || { on: false, used: [] }, structuredClone(r['l:' + v].v)));
         if (before === JSON.stringify([shareNow(), orders()])) return false;
+        if (r.hf && r.hf.v !== (U.hf || '')) { U.hf = r.hf.v; hfClear(); }
         mem.set('words', own); keepGroups(); save(); return true;
     }
     function shareJoin(far) {                                                      // первая встреча этого браузера с общим списком

@@ -534,7 +534,7 @@ def loras_of(p):
     for x in (p.get("loras") or [])[:40]:
         if not isinstance(x, dict) or not x.get("on"):
             continue
-        one = {"model": num(x, "model", 1, 2**53, None, int), "version": num(x, "version", 1, 2**53, None, int), "name": str(x.get("name") or "")[:120], "weight": round(num(x, "weight", -100, 100, 1), 2)}
+        one = {"repo": str(p.get("hf") or "")[:200], "model": num(x, "model", 1, 2**53, None, int), "version": num(x, "version", 1, 2**53, None, int), "name": str(x.get("name") or "")[:120], "weight": round(num(x, "weight", -100, 100, 1), 2)}
         if one["weight"] and one["version"] not in [o["version"] for o in out]:
             out.append(one)
     return out
@@ -548,7 +548,7 @@ def bring(t, loras):
     tags = []
     for x in loras:
         try:
-            col.want(x["model"], x["version"])
+            col.want(x["model"], x["version"], 0, x["repo"])
         except col.Oops as e:
             raise Bad(f"лора «{x['name']}»: {e}. Выключи её и попробуй снова")
     for x in loras:

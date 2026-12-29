@@ -5,6 +5,7 @@
     SUD_PROG_TOKEN    секретный путь информатора: GET :7866/<токен>/status | /log | /gpu
     VPS_SSH_KEY_B64   ключ туннеля на VPS (урезанный: только туннель, без шелла)
     CIVITAI_TOKEN     ключ civitai: им же качается стартовый Lustify (без ключа стартуем с оригинальной Krea 2)
+    HF_TOKEN          ключ HF (чтение): вкладка лор читает им закрытый репо sudden, поэтому Neo его видит
     SUD_MODEL         модель вместо стартовой (ссылка HF на .safetensors) — необязательно
 
 Google Drive здесь НЕ используется: ни LoRA, ни настройки (это проба «как есть»).
@@ -125,7 +126,8 @@ def fetch(repo, path, folder, revision=None):
     from huggingface_hub import hf_hub_download
     dest = f"{NEO_MODELS}/{folder}/{os.path.basename(path)}"
     if not os.path.exists(dest):
-        got = hf_hub_download(repo, path, revision=revision, local_dir="/workspace/dl")
+        got = hf_hub_download(repo, path, revision=revision, local_dir="/workspace/dl",
+                              token=False if revision else None)   # свои модели открытые: отозванный HF_TOKEN не должен сорвать старт
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         os.replace(got, dest)
     return dest
