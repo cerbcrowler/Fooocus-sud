@@ -56,7 +56,7 @@
     const was = mem.get('set', {});
     const U = { ...START, ...was, extra: { ...START.extra, ...was.extra }, hr: { ...START.hr, ...was.hr } };
     let sizes = mem.get('sizes', null) || SIZES, edit = false;
-    const save = () => { mem.set('set', U); summary(); };
+    const save = () => { mem.set('set', U); summary(); preMarks(); };
     if (!Array.isArray(U.loras)) U.loras = [];
     let S = null;                                                                 // что есть в Neo
     let halted = false, live = [], runs = [], timer = 0;                           // очередь запусков (первый рисуется) и готовые, новые сверху
@@ -123,6 +123,7 @@
         size: () => `${U.width}×${U.height}`,
         seed: () => `×${U.count} · ${U.seed === -1 ? 'случайный' : U.seed}`,
         up: () => (up.src ? `${up.src.w}×${up.src.h} → ${upTo().join('×')}` : 'старая картинка → чище и крупнее'),
+        pre: () => { const p = preRef(), n = Pre.list('full').length; return p ? p.name + (preChanged(p) ? ' · изменён' : '') : n || 'нет'; },
         wild: () => { const n = Wild.list().length, k = Wild.list().filter(inPrompt).length; return n ? `${n}${k ? ` · ${k} вкл` : ''}` : 'нет'; },
         disk: () => (stock ? `${stock.items.length} · ${size(stock.items.reduce((a, x) => a + x.mb, 0))} · свободно ${stock.free_gb} ГБ` : ''),
         hires: () => (U.hr.on ? 'итог ' + total() : 'выключен'),
@@ -146,6 +147,7 @@
             return card('loras', 'Лоры', [U.loras.length > 0 && hid, U.loras.length > 0 && icon('layers', 'Новая группа', () => groupBox(newGroup())), icon('plus', 'Добавить лору из моих папок', () => picker())].filter(Boolean),
                 lst, !U.loras.length && el('button', { type: 'button', className: 'btn', textContent: 'Выбрать из моих папок', on: { click: () => picker() } }));
         },
+        pre: () => preCard(),
         wild() {
             const list = Wild.list(), st = Wild.state();
             const say = wildSay && el('div', { className: 'hint wsay', role: 'status' }, wildSay.text, wildSay.undo && el('button', { type: 'button', className: 'btn', textContent: 'Вернуть', on: { click: wildSay.undo } }));
@@ -267,8 +269,8 @@
     async function want(l) { try { await col('want', { model: l.model, version: l.version }); } catch (e) { oops(`Лора «${l.name}»: ${e.message}`); if (inPicker) inPicker.say(e.message); } pull(); }
 
     // триггер-слова живут в самом промпте: видно и можно поправить руками
-    const area = () => $('prompt'), inPrompt = (x) => area().value.toLowerCase().includes(Wild.token(x.name).toLowerCase()), hasWord = (w) => area().value.includes(w);
-    const write = (t) => { area().value = t; U.prompt = t; save(); words(); wildMarks(); };
+    let areaNow = $('prompt'); const area = () => areaNow, inPrompt = (x) => area().value.toLowerCase().includes(Wild.token(x.name).toLowerCase()), hasWord = (w) => area().value.includes(w);
+    const write = (t) => { area().value = t; if (area() === $('prompt')) { U.prompt = t; save(); } words(); wildMarks(); };      // пока открыт пресет, area() это он, а не промпт
     // слово лоры встаёт в начало промпта, но после слов, которые там уже стоят: порядок = порядок нажатий
     function front(t, w, known) {
         let i = 0;
@@ -1150,6 +1152,7 @@
     const dice = (text, n) => Wild.expand(text, n, modes);
     function moveOn(pos) { for (const n in pos) if (modes[n] && modes[n].seq) modes[n].pos = pos[n]; if (Object.keys(pos).length) { keepModes(); put('wild'); } }
     function wildMarks() {                                                         // какие списки стоят в промпте
+        counted();
         for (const b of document.querySelectorAll('.wn')) { const on = inPrompt({ name: b.dataset.w }); b.classList.toggle('on', on); b.ariaPressed = on; }
         if (cards.wild) cards.wild.querySelector('.sub').textContent = SUM.wild();
         if (wildSeen) { wildSeen = ''; const n = document.querySelector('.wtry'); if (n) n.remove(); }
@@ -1314,6 +1317,229 @@
         d.addEventListener('close', () => { off(); document.removeEventListener('visibilitychange', hide); show(''); put('wild'); });
         const first = Wild.list()[0]; if (fresh) create(); else show(name || (wide() && first ? first.name : ''));
     }
+    // ───── пресеты промптов: хранит pre.js, здесь карточка и правка ─────
+    let preId = mem.get('pre', ''), preSay = null, preBits = false, preSig = '', preShut = mem.get('preshut', []);     // какой включён · сообщение · правим кусочки · что уже нарисовано · свёрнутые папки
+    const evenly = (s) => s.replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, ''), hasBit = (b) => area().value.includes(b.text);
+    const lorasNow = () => U.loras.filter((l) => l.on).map(({ model, version, name, vname, img, words, paid, weight }) => ({ model, version, name, vname, img, words, paid, weight }));
+    const loraSig = (a) => a.map((l) => l.version + ':' + l.weight).sort().join(), preRef = () => Pre.get(preId);
+    function cut(t, s) {                                                           // убрать кусок вместе с лишними запятыми
+        const i = t.indexOf(s); if (i < 0) return t;
+        const l = t.slice(0, i), r = t.slice(i + s.length), a = l.replace(/[\s,]+$/, ''), b = r.replace(/^[\s,]+/, '');
+        if (!a || !b) return a || b;
+        const nl = (l.match(/\s*$/)[0] + r.match(/^\s*/)[0]).match(/\n+/); return a + (nl ? nl[0] : /[.!?]$/.test(a) ? ' ' : ', ') + b;
+    }
+    const bitToggle = (b) => { const v = area().value; if (hasBit(b)) write(cut(v, b.text)); else { const a = v.replace(/[\s,]+$/, ''); write(a ? a + (/[.!?]$/.test(a) ? ' ' : ', ') + b.text : b.text); } };
+    function preChanged(p) {
+        let v = U.prompt; for (const b of Pre.list('bit')) if (v.includes(b.text) && !p.text.includes(b.text)) v = cut(v, b.text);       // включённые кусочки правкой не считаем
+        return evenly(v) !== evenly(p.text) || !!(p.loras && loraSig(p.loras) !== loraSig(lorasNow())) || !!(p.size && (p.size[0] !== U.width || p.size[1] !== U.height));
+    }
+    const preShot = () => ({ prompt: U.prompt, negative: U.negative, loras: structuredClone(U.loras), width: U.width, height: U.height, id: preId });
+    function preBack(s, text) { const now = preShot(); Object.assign(U, { prompt: s.prompt, negative: s.negative, loras: s.loras, width: s.width, height: s.height }); preId = s.id; mem.set('pre', preId); redraw(); preSay = { text, undo: () => preBack(now, 'Вернул. ') }; put('pre'); }
+    function preUse(p) {
+        const s = preShot(), lost = [];
+        if (p.loras) {
+            for (const l of U.loras) { const k = p.loras.find((x) => x.version === l.version); if (l.on && !k) l.used = wordsOf(l).filter((w) => U.prompt.includes(w)); l.on = !!k; if (k) { l.weight = k.weight; l.used = []; } }
+            for (const k of p.loras) if (!U.loras.some((l) => l.version === k.version)) { U.loras.push({ ...k, on: true, used: [] }); unfold(k.model); }
+        } else for (const l of U.loras) if (l.on) lost.push(...wordsOf(l).filter((w) => U.prompt.includes(w) && !p.text.includes(w)));
+        U.prompt = p.text; if (p.neg) U.negative = p.neg; if (p.size) [U.width, U.height] = p.size;
+        preId = p.id; mem.set('pre', preId); redraw();
+        const add = [...new Set(lost)]; preSay = { text: `Включил «${p.name}». `, undo: () => preBack(s, 'Вернул, как было. '), more: add.length > 0 && { title: 'Добавить слова включённых лор: ' + add.join(', '), run: () => { for (const w of add.reverse()) addWord(w); preSay = null; put('pre'); } } };
+        put('pre');
+    }
+    const preStash = (p) => [{ at: Date.now(), text: p.text, neg: p.neg || '', loras: p.loras || null, size: p.size || null }, ...(p.old || [])].slice(0, 10);
+    async function preDo(fn, say) { try { await fn(); preSay = say || null; } catch (e) { preSay = { text: 'Не получилось: ' + e.message }; } put('pre'); }
+    const preUpdate = (p) => preDo(() => Pre.put({ ...p, old: preStash(p), text: U.prompt, neg: U.cfg > 1 ? U.negative : p.neg, loras: p.loras && lorasNow(), size: p.size && [U.width, U.height] }), { text: `Обновил «${p.name}». Прошлая версия осталась внутри, за карандашом. ` });
+    const preDrop = (p) => preDo(() => Pre.drop(p.id), { text: `Удалил «${p.name}» `, undo: () => preDo(() => Pre.put(p)) });
+    const many = (n, a, b, c) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c}`, preWhat = (p) => [p.loras && (p.loras.length ? many(p.loras.length, 'лора', 'лоры', 'лор') : 'без лор'), p.size && p.size.join('×')].filter(Boolean).join(' · ');
+    const preState = () => { const p = preRef(); return JSON.stringify([preId, !!(p && preChanged(p)), Pre.list('bit').filter((b) => U.prompt.includes(b.text)).map((b) => b.id)]); };
+    let preWait = 0; function preMarks() { clearTimeout(preWait); preWait = setTimeout(() => { if (cards.pre && preState() !== preSig) put('pre'); }, 120); }
+
+    function preRow(p) {
+        const on = p.id === preId, ch = on && preChanged(p), what = preWhat(p);
+        const n = el('div', { className: 'prs' + (on ? ' on' : '') }, el('div', { className: 'prl' }, el('button', { type: 'button', className: 'prn', title: p.text.slice(0, 400), ariaPressed: on, on: { click: () => preUse(p) } }, el('i'), el('span', {}, el('b', { textContent: p.name }), (ch || what) && el('small', { textContent: [ch && 'изменён', what].filter(Boolean).join(' · ') }))), icon('pen', 'Открыть пресет «' + p.name + '»', () => promptRoom(p), 'mini')),
+            ch && el('div', { className: 'bar2' }, el('button', { type: 'button', className: 'btn', textContent: 'Обновить пресет', title: 'Записать в него то, что сейчас', on: { click: () => preUpdate(p) } }), el('button', { type: 'button', className: 'btn', textContent: 'Как новый', title: 'Сохранить новым пресетом, этот не трогать', on: { click: () => preNew(p) } })));
+        n.dataset.f = (p.name + ' ' + p.text).toLowerCase(); return n;
+    }
+    function preCard() {
+        const list = Pre.list('full'), bits = Pre.list('bit'), dirs = Pre.list('dir'), st = Pre.state(), old = cards.pre && cards.pre.querySelector('.prls'), top = old ? old.scrollTop : 0, was = cards.pre && cards.pre.querySelector('.prq');
+        preSig = preState();
+        const inDir = (d) => list.filter((p) => p.dir === d.id), free = list.filter((p) => !dirs.some((d) => d.id === p.dir));
+        const box = el('div', { className: 'prls' }, dirs.map((d) => { const a = inDir(d), shut = preShut.includes(d.id), live = a.some((p) => p.id === preId); return el('div', { className: `prd g-${d.hue || 'none'}` }, el('div', { className: 'lgh' + (shut ? ' shut' : '') + (live ? ' live' : '') }, el('button', { type: 'button', className: 'gdot', title: 'Папка: имя и цвет', ariaLabel: 'Настроить папку «' + d.name + '»', innerHTML: '<i></i>', on: { click: () => preDir(d) } }),
+            el('button', { type: 'button', className: 'gfold', ariaExpanded: !shut, on: { click: () => { preShut = shut ? preShut.filter((x) => x !== d.id) : [...preShut, d.id]; mem.set('preshut', preShut); put('pre'); } } }, el('b', { textContent: d.name }), el('span', { className: 'gn', textContent: a.length || 'пусто' }), el('span', { className: 'chev', innerHTML: svg('chev') }))), el('div', { className: 'prin', hidden: shut }, a.map(preRow))); }), free.map(preRow));
+        const seek = () => { const f = q.value.trim().toLowerCase(); for (const n of box.querySelectorAll('.prs')) n.hidden = !!f && !n.dataset.f.includes(f); for (const n of box.querySelectorAll('.prin')) n.hidden = f ? false : preShut.includes(dirs[[...box.querySelectorAll('.prin')].indexOf(n)].id); };
+        const q = el('input', { type: 'search', className: 'prq', placeholder: 'Поиск по имени и тексту', ariaLabel: 'Поиск пресета', value: was ? was.value : '', on: { input: seek } });
+        const say = preSay && el('div', { className: 'hint wsay', role: 'status' }, preSay.text, preSay.undo && el('button', { type: 'button', className: 'btn', textContent: 'Вернуть', on: { click: preSay.undo } }), preSay.more && el('button', { type: 'button', className: 'btn', textContent: 'Добавить слова лор', title: preSay.more.title, on: { click: preSay.more.run } }));
+        const c = card('pre', 'Пресеты', [icon('plus', 'Сохранить текущий промпт', () => preNew())], say, list.length > 7 && q, list.length + dirs.length > 0 ? box : el('div', { className: 'hint', textContent: 'Сохрани промпт плюсиком, и он будет включаться одним нажатием. А если сначала выделить в промпте кусок, сохранится только он.' }),
+            bits.length > 0 && el('div', { className: 'prb' }, el('h3', { textContent: 'Кусочки' }), icon('pen', preBits ? 'Закончить правку' : 'Править кусочки', () => { preBits = !preBits; put('pre'); }, 'mini' + (preBits ? ' on' : ''))),
+            bits.length > 0 && el('div', { className: 'bar2' }, bits.map((b) => { const on = !preBits && U.prompt.includes(b.text); return el('button', { type: 'button', className: 'pill bit' + (on ? ' on' : '') + (preBits ? ' edit' : ''), title: preBits ? 'Править: ' + b.text : b.text, ariaPressed: on, on: { click: () => (preBits ? promptRoom(b) : bitToggle(b)) } }, preBits ? '✎ ' : on ? '' : '+ ', b.name); })),
+            list.length + bits.length > 0 && st !== 'ok' && el('div', { className: 'hint' }, st === 'err' ? 'Общее хранилище не ответило: ' + Pre.why() + '. Пресеты пока только в этом браузере. ' : 'Пресеты только в этом браузере. С паролем от превью они появятся на всех устройствах. ', el('button', { type: 'button', className: 'btn', textContent: st === 'err' ? 'Ещё раз' : 'Ввести пароль', on: { click: () => (st === 'err' ? Pre.sync() : settings()) } })));
+        if (q.value) seek(); queueMicrotask(() => { box.scrollTop = top; }); return c;
+    }
+    // Имя, вид, папка и что запоминать: общая часть нового пресета и вкладки «Пресет» в большом режиме
+    function preForm(w, redo = () => {}) {
+        const name = el('input', { type: 'text', value: w.name, maxLength: 80, ariaLabel: 'Название', on: { input: () => { w.name = name.value; } } });
+        const kinds = el('div', { className: 'bar2' }, [['full', 'Целый промпт'], ['bit', 'Кусочек']].map(([k, t]) => el('button', { type: 'button', className: 'pill' + (w.kind === k ? ' on' : ''), textContent: t, ariaPressed: w.kind === k, on: { click: () => { w.kind = k; redo(k); } } })));
+        const dir = el('select', { ariaLabel: 'Папка', on: { change: async () => { if (dir.value !== '+') { w.dir = dir.value; return; } const d = { id: Pre.id(), kind: 'dir', name: 'Новая папка', hue: Object.keys(HUES).find((h) => !Pre.list('dir').some((x) => x.hue === h)) || 'sand' }; try { await Pre.put(d); w.dir = d.id; } catch { /* останется без папки */ } fill(); preDir(d, fill); } } });
+        const fill = () => { dir.replaceChildren(el('option', { value: '', textContent: 'Без папки' }), ...Pre.list('dir').map((d) => el('option', { value: d.id, textContent: d.name })), el('option', { value: '+', textContent: '+ Новая папка' })); dir.value = Pre.get(w.dir) ? w.dir : ''; }; fill();
+        const tick = (on, text, title, fn, again) => el('div', { className: 'prt' }, el('label', { className: 'check', title }, el('input', { type: 'checkbox', checked: on, on: { change: (e) => { fn(e.target.checked); redo(); } } }), el('span', { textContent: text })), again && el('button', { type: 'button', className: 'btn', textContent: 'Взять текущие', on: { click: () => { again(); redo(); } } }));
+        const ln = lorasNow(), sz = [U.width, U.height], same = w.loras && loraSig(w.loras) === loraSig(ln), sameS = w.size && w.size.join() === sz.join(), names = (a) => (a.length ? a.map((l) => `${l.name} ${l.weight}`).join(', ') : 'все выключить');
+        return [field('Название', name), kinds, w.kind === 'full' && field('Папка', dir), w.kind === 'full' && tick(!!w.loras, 'И лоры: ' + names(w.loras || ln), 'Включит эти лоры с их силой, остальные выключит', (v) => { w.loras = v ? ln : null; }, w.loras && !same && (() => { w.loras = ln; })),
+            w.kind === 'full' && tick(!!w.size, 'И размер: ' + (w.size || sz).join('×'), 'Поставит этот размер', (v) => { w.size = v ? sz : null; }, w.size && !sameS && (() => { w.size = sz; }))].filter(Boolean);
+    }
+    function preNew(from) {
+        const all = area().value.trim(), sel = caret && !from ? area().value.slice(caret[0], caret[1]).trim() : '', auto = (s) => (s.match(/[^\s,.]+/gu) || []).slice(0, 4).join(' ').slice(0, 40);
+        const w = { id: Pre.id(), kind: sel.length > 2 && sel !== all ? 'bit' : 'full', name: '', text: '', neg: U.cfg > 1 ? U.negative : '', loras: from && from.loras ? lorasNow() : null, size: from && from.size ? [U.width, U.height] : null, dir: from ? from.dir : '', old: [] };
+        const text = el('textarea', { rows: 6, spellcheck: false, ariaLabel: 'Текст', on: { input: () => { w.text = text.value; } } }), box = el('div', { className: 'dbody' }), bad = el('div', { className: 'hint', role: 'status' });
+        const pick = () => { const was = w.name; w.text = text.value = w.kind === 'bit' && sel ? sel : all; if (!was || was === pick.auto) { w.name = pick.auto = from ? from.name + ' 2' : auto(w.text); } }; pick();
+        const form = (k) => { if (k) pick(); box.replaceChildren(...preForm(w, form), field('Текст', text), bad, el('div', { className: 'bar2' }, el('button', { type: 'button', className: 'btn main1', textContent: 'Сохранить', on: { click: save1 } }), el('button', { type: 'button', className: 'btn', textContent: 'Отмена', on: { click: () => d.close() } }))); };
+        async function save1() {
+            w.text = w.text.trim(); w.name = w.name.trim() || auto(w.text) || 'Без имени'; if (!w.text) { bad.textContent = 'Текст пустой, сохранять нечего'; return; }
+            if (w.kind === 'bit') Object.assign(w, { loras: null, size: null, neg: '', dir: '' });
+            d.close(); await preDo(() => Pre.put(w), { text: `Сохранил «${w.name}». ` }); if (w.kind === 'full' && Pre.get(w.id) && evenly(w.text) === evenly(U.prompt)) { preId = w.id; mem.set('pre', preId); put('pre'); }
+        }
+        const d = dialog('Новый пресет', 'about wdlg', box); d.addEventListener('keydown', (e) => e.stopPropagation()); form(); const n = box.querySelector('input[type=text]'); n.focus(); n.select();
+    }
+    function preDir(d0, then = () => {}) {
+        let d = Pre.get(d0.id) || d0, sure = false; const put1 = (o) => { d = { ...d, ...o }; Pre.put(d).then(then, (e) => { preSay = { text: 'Не получилось: ' + e.message }; put('pre'); }); };
+        const name = el('input', { type: 'text', value: d.name, maxLength: 40, ariaLabel: 'Название', on: { change: () => { if (name.value.trim()) put1({ name: name.value.trim() }); } } }), hues = el('div', { className: 'hues' });
+        const drawHues = () => hues.replaceChildren(...Object.entries(HUES).map(([h, t]) => el('button', { type: 'button', className: `hue g-${h}` + (d.hue === h ? ' on' : ''), title: t, ariaLabel: t, ariaPressed: d.hue === h, innerHTML: '<i></i>', on: { click: () => { put1({ hue: h }); drawHues(); } } }))); drawHues();
+        const del = el('button', { type: 'button', className: 'btn stop', textContent: 'Удалить папку', on: { click: () => { if (!sure) { sure = true; del.textContent = 'Точно? Пресеты останутся'; return; } w.close(); Pre.drop(d.id).then(then, () => {}); } } });
+        const w = dialog('Папка пресетов', 'about wdlg', el('div', { className: 'dbody' }, field('Название', name), el('h3', { textContent: 'Цвет' }), hues, el('div', { className: 'bar2' }, el('button', { type: 'button', className: 'btn go1', textContent: 'Готово', on: { click: () => w.close() } }), del)));
+        w.addEventListener('keydown', (e) => e.stopPropagation()); name.focus(); name.select();
+    }
+    Pre.onchange(() => { if (cards.pre) put('pre'); });
+
+    // ───── промпт: растёт с текстом, верхний край тянется, рядом большой режим редактирования ─────
+    const wordsIn = (t) => (t.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu) || []).length, plural = (n) => n.toLocaleString('ru') + ' ' + (n % 10 === 1 && n % 100 !== 11 ? 'слово' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'слова' : 'слов');
+    const counted = () => { const n = wordsIn($('prompt').value); $('pcount').textContent = n ? plural(n) : ''; };
+    const tall = (h, keep) => { const v = h ? Math.round(Math.max(76, Math.min(h, innerHeight * 0.6))) : 0; $('prompt').classList.toggle('tall', !!v); $('prompt').style.setProperty('--ph', v + 'px'); if (keep) mem.set('ph', v); };
+    {
+        tall(mem.get('ph', 0)); addEventListener('resize', () => tall(mem.get('ph', 0)));
+        const s = $('ptop');
+        s.addEventListener('pointerdown', (e) => {
+            if (e.button) return;
+            e.preventDefault(); s.setPointerCapture(e.pointerId); s.classList.add('on');
+            const y0 = e.clientY, h0 = $('prompt').offsetHeight; let h = 0;
+            const move = (x) => { if (x.clientY !== y0 || h) tall(h = Math.max(1, h0 + y0 - x.clientY)); };
+            const end = () => { s.classList.remove('on'); s.removeEventListener('pointermove', move); s.removeEventListener('pointerup', end); s.removeEventListener('pointercancel', end); if (h) tall(h, true); };
+            s.addEventListener('pointermove', move); s.addEventListener('pointerup', end); s.addEventListener('pointercancel', end);
+        });
+        s.addEventListener('dblclick', () => tall(0, true));
+        s.addEventListener('keydown', (e) => { const d = { ArrowUp: 24, ArrowDown: -24 }[e.key]; if (d) { e.preventDefault(); tall($('prompt').offsetHeight + d, true); } });
+    }
+    const chunks = (t) => [...t.matchAll(/[^\n]+?(?:[.!?]+(?=\s|$)|(?=\n|$))/g)].map((m) => { const s = m[0].trim(); return { s, at: m.index + m[0].indexOf(s) }; }).filter((c) => c.s);
+    const said = new Map();                                                        // предложение → перевод, пока открыта страница: второй раз знаки не тратим
+    let promptOpen = false;
+    function promptRoom(p) {                                                       // p = пресет: правим его, а не текущий промпт
+        if (promptOpen) return; promptOpen = true;
+        const w = p && structuredClone(p), caret0 = caret; if (w) { areaNow = el('textarea', { value: w.text }); caret = null; }
+        const first = area().value, btn = (text, fn, cls = '', title = '') => el('button', { type: 'button', className: 'btn ' + cls, textContent: text, title, on: { click: fn } });
+        const t = el('textarea', { value: first, spellcheck: false, ariaLabel: 'Промпт', placeholder: 'Что нарисовать? Пиши обычными фразами, можно по-русски и перевести' }), under = el('pre', { ariaHidden: 'true' }), sheet = el('div', { className: 'pe' }, el('div', { className: 'pin' }, under, t));
+        const pane = el('div', { className: 'ptab' }), tabs = el('div', { className: 'bar2 ptabs' }), count = el('span', { className: 'hint' }), msg = el('div', { className: 'hint pmsg', role: 'status' });
+        const q = el('input', { type: 'text', placeholder: 'Что найти', ariaLabel: 'Что найти' }), to = el('input', { type: 'text', placeholder: 'На что заменить', ariaLabel: 'На что заменить' }), qn = el('span', { className: 'hint' });
+        let tab = w ? 'pre' : mem.get('ptab', 'put'), wait = 0, whole = true;
+        const hits = () => { const f = q.value.toLowerCase(), l = t.value.toLowerCase(), a = []; if (f && tab === 'swap') for (let i = l.indexOf(f); i >= 0; i = l.indexOf(f, i + f.length)) if (!whole || !(glued(l, i) || glued(l, i + f.length))) a.push([i, i + f.length, 'hit']); return a; };
+        const glued = (s, i) => i > 0 && i < s.length && /[\p{L}\p{N}]{2}/u.test(s.slice(i - 1, i + 1));       // место внутри слова: «light» в «slightly»
+
+        // подсветка: под прозрачным полем лежит тот же текст, но цветной
+        function paintText() {
+            const v = t.value, r = hits(), free = (a, b) => !r.some(([x, y]) => a < y && b > x);
+            const mark = (re, cls) => { for (const m of v.matchAll(re)) { const b = m.index + m[0].length; if (m[0] && free(m.index, b)) r.push([m.index, b, typeof cls === 'function' ? cls(m) : cls]); } };
+            mark(/__((?:(?!__)[\p{L}\p{N} .\-_/]){1,80}?)__/gu, (m) => (Wild.find(m[1]) ? 'wc' : 'lost'));
+            const w = [...new Set(U.loras.filter((l) => l.on).flatMap(wordsOf))].filter(Boolean).sort((a, b) => b.length - a.length);
+            if (w.length) mark(new RegExp(w.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g'), 'lw1');
+            mark(/[{}|]/g, 'br');
+            r.sort((a, b) => a[0] - b[0]); const out = []; let i = 0;
+            for (const [a, b, c] of r) { out.push(v.slice(i, a), el('span', { className: c, textContent: v.slice(a, b) })); i = b; }
+            under.replaceChildren(...out, v.slice(i) + '\n');
+        }
+        function place(at) {                                                       // показать место в тексте
+            let n = at; const w = document.createTreeWalker(under, NodeFilter.SHOW_TEXT);
+            for (let x = w.nextNode(); x; x = w.nextNode()) { if (n <= x.length) { const g = document.createRange(); g.setStart(x, n); g.setEnd(x, n); const r = g.getBoundingClientRect(), b = sheet.getBoundingClientRect(); if (r.top < b.top + 20 || r.bottom > b.bottom - 20) sheet.scrollTop += r.top - b.top - b.height / 3; return; } n -= x.length; }
+        }
+        const pick = (a, b) => { t.focus({ preventScroll: true }); t.setSelectionRange(a, b); place(a); };
+        function type(a, b, s) {                                                   // правка через сам браузер: работает его обычное Ctrl+Z
+            const top = sheet.scrollTop; t.focus({ preventScroll: true }); t.setSelectionRange(a, b);
+            if (t.value.slice(a, b) !== s && !document.execCommand(s ? 'insertText' : 'delete', false, s)) { t.setRangeText(s, a, b, 'end'); t.dispatchEvent(new Event('input')); }
+            sheet.scrollTop = top;
+        }
+        function pull2(v) {                                                        // промпт поменяли кнопкой: вносим только разницу
+            const o = t.value; if (v === o) return; let a = 0, z = 0;
+            while (a < o.length && a < v.length && o[a] === v[a]) a++;
+            while (z < o.length - a && z < v.length - a && o[o.length - 1 - z] === v[v.length - 1 - z]) z++;
+            type(a, o.length - z, v.slice(a, v.length - z)); place(t.selectionEnd);
+        }
+        async function toEnglish() {
+            const v = t.value, a0 = t.selectionStart, b0 = t.selectionEnd, sel = a0 !== b0 && RUS.test(v.slice(a0, b0)), part = (sel ? [{ s: v.slice(a0, b0).trim(), at: a0 + v.slice(a0, b0).search(/\S/) }] : chunks(v)).filter((c) => RUS.test(c.s));
+            if (!part.length) return; msg.textContent = 'Перевожу…';
+            try {
+                const out = await Wild.translate(part.map((c) => c.s), 'EN-US', null, false);
+                if (t.value !== v) { msg.textContent = 'Текст поменялся, пока шёл перевод. Нажми ещё раз.'; return; }
+                let r = v; for (let i = part.length - 1; i >= 0; i--) { r = r.slice(0, part[i].at) + out[i] + r.slice(part[i].at + part[i].s.length); said.set(out[i], part[i].s); }
+                pull2(r); msg.textContent = 'Перевёл на английский. Ctrl+Z вернёт русский.';
+            } catch (e) { msg.textContent = 'Не получилось: ' + e.message; }
+        }
+        const unsaid = () => [...new Set(chunks(t.value).map((c) => c.s).filter((s) => !RUS.test(s) && !said.has(s)))];
+        async function toRussian() {
+            const list = unsaid(); if (!list.length) return; msg.textContent = 'Перевожу…';
+            try { const out = await Wild.translate(list, 'RU', null, false); out.forEach((r, i) => said.set(list[i], r)); msg.textContent = ''; } catch (e) { msg.textContent = 'Не получилось: ' + e.message; }
+            if (d.isConnected) side1();
+        }
+        function change(all) {
+            const h = hits(); if (!h.length) return;
+            if (all) { let v = t.value; for (const [a, b] of h.reverse()) v = v.slice(0, a) + to.value + v.slice(b); pull2(v); msg.textContent = `Заменил: ${h.length}.`; return; }
+            const cur = h.find(([a, b]) => a === t.selectionStart && b === t.selectionEnd); if (!cur) { next(); return; }
+            type(cur[0], cur[1], to.value); next();
+        }
+        function next() { const h = hits(), n = h.find(([a]) => a >= t.selectionEnd) || h[0]; if (n) pick(n[0], n[1]); }
+
+        function side1() {
+            const names = { ...(w && { pre: 'Пресет' }), put: 'Вставить', say: 'Перевод', swap: 'Замена' };
+            tabs.replaceChildren(...Object.keys(names).map((k) => el('button', { type: 'button', className: 'pill' + (tab === k ? ' on' : ''), textContent: names[k], ariaPressed: tab === k, on: { click: () => { tab = tab === k && innerWidth <= 860 ? '' : k; if (tab !== 'pre') mem.set('ptab', tab || 'put'); msg.textContent = ''; side1(); paintText(); if (tab === 'swap') q.focus(); } } })));
+            pane.hidden = !tab; const top = pane.scrollTop;
+            if (tab === 'pre') {
+                const old = (w.old || []).map((v) => el('button', { type: 'button', className: 'psaid', title: 'Вернуть эту версию', on: { click: () => { pull2(v.text); w.loras = v.loras; w.size = v.size; side1(); } } }, el('small', { textContent: new Date(v.at).toLocaleString('ru', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ', ' + plural(wordsIn(v.text)) }), el('span', { textContent: v.text.slice(0, 90) + (v.text.length > 90 ? '…' : '') })));
+                const del = btn('Удалить пресет', () => { if (del.textContent !== 'Точно удалить?') { del.textContent = 'Точно удалить?'; return; } dead = true; d.close(); preDrop(p); }, 'stop');
+                pane.replaceChildren(...preForm(w, side1), ...(old.length ? [el('h3', { textContent: 'Прошлые версии' }), ...old] : []), el('div', { className: 'bar2' }, del));
+            } else if (tab === 'put') {
+                const bits = Pre.list('bit').filter((b) => !w || b.id !== w.id), list = Wild.list(), ls = U.loras.filter((l) => l.on && wordsOf(l).length);
+                pane.replaceChildren(el('h3', { textContent: 'Вайлдкарды' }), list.length ? el('div', { className: 'bar2 keepf' }, list.map((x) => { const b = el('button', { type: 'button', className: 'pill wn' + (inPrompt(x) ? ' on' : ''), textContent: x.name, title: inPrompt(x) ? 'Убрать из промпта' : 'Вставить туда, где курсор', on: { click: () => wildToggle(x) } }); b.dataset.w = x.name; return b; })) : el('div', { className: 'hint', textContent: 'Списков пока нет' }),
+                    el('h3', { textContent: 'Слова включённых лор' }), ...(ls.length ? ls.map((l) => el('div', { className: 'keepf' }, el('div', { className: 'hint', textContent: l.name }), el('div', { className: 'bar2' }, wordsOf(l).map(wordBtn)))) : [el('div', { className: 'hint', textContent: 'У включённых лор слов нет' })]), ...(bits.length ? [el('h3', { textContent: 'Кусочки' }), el('div', { className: 'bar2 keepf' }, bits.map((b) => { const n = el('button', { type: 'button', className: 'pill' + (hasBit(b) ? ' on' : ''), title: b.text, textContent: b.name, on: { click: () => { bitToggle(b); n.classList.toggle('on', hasBit(b)); } } }); return n; }))] : []));
+            } else if (tab === 'say') {
+                const list = chunks(t.value), left = unsaid().length;
+                pane.replaceChildren(el('div', { className: 'bar2' }, btn(left ? (list.length > left ? `Перевести новое: ${left}` : 'Показать по-русски') : 'Всё переведено', toRussian, left ? 'go1' : ''), RUS.test(t.value) ? btn('Русское на английский', toEnglish, '', 'Выделенный кусок или всё русское в промпте') : ''),
+                    ...list.map((c) => { const ru = RUS.test(c.s) ? c.s : said.get(c.s); return el('button', { type: 'button', className: 'psaid' + (ru ? '' : ' no'), textContent: ru || c.s, title: 'Показать это место в промпте', on: { click: () => { const k = t.value.indexOf(c.s, Math.max(0, c.at - 5)); pick(k < 0 ? c.at : k, (k < 0 ? c.at : k) + c.s.length); } } }); }),
+                    el('div', { className: 'hint', textContent: 'Нажми на фразу, и она выделится в промпте. Текст уходит в DeepL только по кнопке.' }));
+            } else if (tab === 'swap') { pane.replaceChildren(q, to, el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: whole, on: { change: (e) => { whole = e.target.checked; seen(); } } }), 'Только целые слова'), qn, el('div', { className: 'bar2' }, btn('Дальше', next), btn('Заменить', () => change(false)), btn('Заменить все', () => change(true), 'go1'))); tell(); }
+            else pane.replaceChildren();
+            pane.scrollTop = top;
+        }
+        const tell = () => { qn.textContent = q.value ? `Найдено: ${hits().length}` : 'Большие и маленькие буквы не важны'; };
+        const seen = () => { paintText(); count.textContent = `${plural(wordsIn(t.value))}, ${t.value.length.toLocaleString('ru')} зн.`; undo.hidden = t.value === first; if (tab === 'swap') tell(); };
+        t.addEventListener('input', () => { write(t.value); seen(); clearTimeout(wait); wait = setTimeout(() => { if (tab === 'say' && d.isConnected) side1(); }, 400); });
+        q.addEventListener('input', seen); q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); next(); q.focus(); } });
+        for (const n of ['keyup', 'pointerup', 'input', 'blur', 'select']) t.addEventListener(n, () => { caret = [t.selectionStart, t.selectionEnd]; });
+        pane.addEventListener('pointerdown', (e) => { if (e.target.closest('.keepf button')) e.preventDefault(); });      // курсор остаётся в тексте
+        pane.addEventListener('click', (e) => { if (e.target.closest('.keepf')) pull2(area().value); });
+        const undo = btn('Вернуть как было', () => pull2(first)), draw = () => { d.close(); if (w) { const x = Pre.get(w.id); if (x) { if (x.kind === 'bit') { if (!hasBit(x)) bitToggle(x); } else preUse(x); } } else if (!$('gen').disabled) generate(); };
+        let dead = false;
+        const d = dialog(w ? (w.kind === 'bit' ? 'Кусочек: ' : 'Пресет: ') + w.name : 'Промпт', 'predlg', el('div', { className: 'proom' }, sheet, el('div', { className: 'pside' }, tabs, pane, msg)), el('div', { className: 'pfoot' }, count, undo, !w && btn('В пресеты', () => preNew(), '', 'Сохранить весь промпт или выделенный кусок'), btn('Готово', () => d.close(), '', 'Всё уже сохранено'), el('button', { type: 'button', className: 'gen', textContent: w ? 'Применить' : 'Создать', title: 'Ctrl+Enter', on: { click: draw } })));
+        d.addEventListener('keydown', (e) => { e.stopPropagation(); if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); draw(); } if ((e.ctrlKey || e.metaKey) && e.code === 'KeyE') { e.preventDefault(); d.close(); } if ((e.ctrlKey || e.metaKey) && e.code === 'KeyF') { e.preventDefault(); tab = 'swap'; side1(); paintText(); q.focus(); q.select(); } });
+        const off = Wild.onchange(() => { if (tab === 'put') side1(); paintText(); });
+        d.addEventListener('close', () => { done(); if (!w) area().setSelectionRange(t.selectionStart, t.selectionEnd); });
+        const shut = d.close.bind(d); d.close = () => { if (d.open) done(); shut(); }; d.addEventListener('cancel', (e) => { if (e.target === d) done(); });
+        function done() {                                                          // пресет сохраняется сам, прошлая версия остаётся внутри
+            if (!promptOpen) return; promptOpen = false; off(); clearTimeout(wait);
+            if (!w) return;
+            areaNow = $('prompt'); caret = caret0; words(); wildMarks(); if (dead) return;
+            const n = { ...w, name: w.name.trim() || p.name, text: t.value.trim() || p.text, ...(w.kind === 'bit' && { loras: null, size: null, dir: '' }) }, key = (x) => JSON.stringify([x.text, x.loras || null, x.size || null]);
+            if (key(n) !== key(p)) n.old = preStash(p); if (key(n) !== key(p) || n.name !== p.name || n.kind !== p.kind || (n.dir || '') !== (p.dir || '')) preDo(() => Pre.put(n), { text: `Сохранил «${n.name}». ` });
+        }
+        side1(); seen(); const at = caret || [first.length, first.length]; pick(Math.min(at[0], first.length), Math.min(at[1], first.length));
+    }
+    $('pbig').innerHTML = svg('full') + '<span>Развернуть</span>'; $('pbig').onclick = () => promptRoom();
+    document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyE' && !document.querySelector('dialog[open]')) { e.preventDefault(); promptRoom(); } });
+
     async function wildDo(fn, say) { try { await fn(); wildSay = say; } catch (e) { wildSay = { text: 'Не получилось: ' + e.message }; } put('wild'); }
     async function wildLoad(files) {
         if (!files.length) return;
@@ -1500,14 +1726,14 @@
     }
     async function boot() {
         try { S = await call('state'); } catch (e) { link(false); setTimeout(boot, 3000); return; }
-        link(true); settle(); put('model', 'loras', 'wild', 'sampling', 'size', 'seed', 'hires', 'up'); negative(); blur(blurred()); pull();
+        link(true); settle(); put('pre', 'model', 'loras', 'wild', 'sampling', 'size', 'seed', 'hires', 'up'); negative(); blur(blurred()); pull();
 await past(); buttons(); show();                                           // страницу перезагрузили: запуски помнит Neo
         if (live.length) begin();
     }
     $('imp').innerHTML = svg('wand'); $('cmp').innerHTML = svg('cmp'); $('cmp').onclick = () => { const s = opened(); if (s) compare(s); };
     $('imp').onclick = async () => { const s = opened(); if (!s) return; try { const r = await fetch('api/image/' + s.key); if (!r.ok) throw 0; const f = flow().find((x) => x.images.includes(s)); upTake(await r.blob(), 'из ленты', s.prompt || (f && f.prompt.length < 160 ? f.prompt : '')); } catch { oops('Эта картинка уже стёрлась на поде'); } };
     $('dl').innerHTML = svg('down'); $('face').innerHTML = svg('face'); $('face').onclick = () => { const s = opened(); if (s) toFace(s); }; $('prev').innerHTML = svg('left'); $('next').innerHTML = svg('right'); theme();
-    $('prompt').value = U.prompt; $('negative').value = U.negative;
+    $('prompt').value = U.prompt; $('negative').value = U.negative; counted();
     for (const k of ['prompt', 'negative']) {
         $(k).addEventListener('input', () => { U[k] = $(k).value; save(); if (k === 'prompt') { words(); wildMarks(); } });
         $(k).addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!$('gen').disabled) generate(); } });

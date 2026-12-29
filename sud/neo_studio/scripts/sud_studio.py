@@ -899,7 +899,7 @@ def on_app(_, app: FastAPI):
         col = {"collections.js": "javascript/sud_collections.js", "collections.css": "style.css"}.get(name)      # вкладка «Мои коллекции»: код один на оба места
         if col and getattr(shared, "sudcol", None):
             return FileResponse(os.path.join(shared.sudcol.home, col), headers={"Cache-Control": "no-cache"})
-        if name not in ("app.js", "keep.js", "wild.js", "app.css", *ICONS):
+        if name not in ("app.js", "keep.js", "wild.js", "pre.js", "app.css", *ICONS):
             return JSONResponse({"error": "нет такого файла"}, 404)
         return FileResponse(os.path.join(WEB, name), headers={"Cache-Control": "no-cache"})
 

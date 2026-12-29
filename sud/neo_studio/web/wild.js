@@ -121,7 +121,7 @@ window.Wild = (() => {
         } catch { /* перевод останется в этом браузере до следующего раза */ }
         tell();
     }));
-    async function translate(texts, to, step) {                                    // step(сколько готово) → false = хватит
+    async function translate(texts, to, step, save = true) {                                    // step(сколько готово) → false = хватит
         const out = [];
         for (let i = 0; i < texts.length;) {
             let n = 0, size = 0; while (i + n < texts.length && n < 40 && (!n || size + texts[i + n].length < 8000)) size += texts[i + n++].length;
@@ -130,10 +130,10 @@ window.Wild = (() => {
             const a = await r.json().catch(() => null); if (!r.ok || !a || !Array.isArray(a.texts)) throw new Error((a && a.error) || 'переводчик ответил ошибкой ' + r.status);
             a.texts.forEach((t, k) => {
                 t = t.replace(/\s*\n\s*/g, ' ').trim(); if (/^\p{Ll}/u.test(part[k]) && !/^\p{Lu}{2}/u.test(t)) t = t.replace(/^./u, (c) => c.toLowerCase());      // «a red dress», а не «A red dress»
-                const en = to === 'RU' ? part[k] : t; ru[en] = to === 'RU' ? t : part[k]; recent.add(en);
+                if (save) { const en = to === 'RU' ? part[k] : t; ru[en] = to === 'RU' ? t : part[k]; recent.add(en); }
                 out.push(t);
             });
-            i += n; clearTimeout(later); later = setTimeout(syncRu, 1500); if (step && step(i) === false) break;
+            i += n; if (save) { clearTimeout(later); later = setTimeout(syncRu, 1500); } if (step && step(i) === false) break;
         }
         return out;
     }

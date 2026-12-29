@@ -49,15 +49,19 @@
     <div class="progress" id="progress" hidden><div class="bar"><b id="bar"></b></div><span id="ptext"></span></div>
     <div class="error" id="error" role="alert" hidden></div>
     <div class="ask">
+    <div class="ptop" id="ptop" role="separator" aria-orientation="horizontal" aria-label="Высота промпта" tabindex="0" title="Потяни, чтобы изменить высоту. Двойной щелчок: снова по тексту"></div>
     <div class="prompt">
       <textarea id="prompt" rows="3" placeholder="Что нарисовать? Пиши обычными фразами" aria-label="Промпт"></textarea>
       <div class="neg" id="neg" hidden><textarea id="negative" rows="2" placeholder="Чего не должно быть (негатив)" aria-label="Негативный промпт"></textarea></div>
     </div>
-    <div class="go">
-      <span class="hint" id="wait"></span>
-      <button class="btn" id="skip" type="button" title="Бросить эту картинку и перейти к следующей" hidden>Пропустить</button>
-      <button class="btn stop" id="stop" type="button" hidden>Стоп</button>
-      <button class="gen" id="gen" type="button">Создать</button>
+    <div class="prow">
+      <button class="btn" id="pbig" type="button" title="Большое окно для правки (Ctrl+E)"></button><span class="hint" id="pcount"></span>
+      <div class="go">
+        <span class="hint" id="wait"></span>
+        <button class="btn" id="skip" type="button" title="Бросить эту картинку и перейти к следующей" hidden>Пропустить</button>
+        <button class="btn stop" id="stop" type="button" hidden>Стоп</button>
+        <button class="gen" id="gen" type="button">Создать</button>
+      </div>
     </div>
     </div>
   </section>
@@ -78,6 +82,7 @@
 </dialog>
 <script src="web/keep.js"></script>
 <script src="web/wild.js"></script>
+<script src="web/pre.js"></script>
 <script src="web/app.js"></script>
 <script src="web/collections.js"></script>
 </body>
