@@ -56,7 +56,7 @@
     const was = mem.get('set', {});
     const U = { ...START, ...was, extra: { ...START.extra, ...was.extra }, hr: { ...START.hr, ...was.hr } };
     let sizes = mem.get('sizes', null) || SIZES, edit = false;
-    const save = () => { mem.set('set', U); summary(); preMarks(); };
+    const save = () => { mem.set('set', U); summary(); preMarks(); capture(); };
     if (!Array.isArray(U.loras)) U.loras = [];
     let S = null;                                                                 // что есть в Neo
     let halted = false, live = [], runs = [], timer = 0;                           // очередь запусков (первый рисуется) и готовые, новые сверху
@@ -145,7 +145,7 @@
             lst = U.loras.length ? el('div', { className: 'lst' }, groups.flatMap((g) => [groupHead(g), ...U.loras.filter((l) => groupOf(l.model) === g).map(loraRow), groupMore(g)])) : null;
             if (lst) arrange();
             return card('loras', 'Лоры', [U.loras.length > 0 && hid, U.loras.length > 0 && icon('layers', 'Новая группа', () => groupBox(newGroup())), icon('plus', 'Добавить лору из моих папок', () => picker())].filter(Boolean),
-                lst, !U.loras.length && el('button', { type: 'button', className: 'btn', textContent: 'Выбрать из моих папок', on: { click: () => picker() } }));
+                shareHint(), lst, !U.loras.length && el('button', { type: 'button', className: 'btn', textContent: 'Выбрать из моих папок', on: { click: () => picker() } }));
         },
         pre: () => preCard(),
         wild() {
@@ -360,7 +360,7 @@
     if (!Array.isArray(groups)) groups = [['g1', 'Персонажи', 'yellow'], ['g2', 'Цвет', 'orange'], ['g3', 'Комплексные', 'aqua'], ['g4', 'Одежда', 'blue'], ['g5', 'Эмоции', 'pink']].map(([id, name, hue]) => ({ id, name, hue, shut: false, muted: [] }));
     if (!groups.some((g) => g.id === '')) groups.push({ id: '', name: 'Без группы', hue: '', shut: false, muted: [] });     // всегда последняя
     const place = mem.get('place', {}), peek = new Set();                          // модель → группа (помним и после удаления из списка); где подсмотрели выключенные
-    const keepGroups = () => { mem.set('groups', groups); mem.set('place', place); };
+    const keepGroups = () => { mem.set('groups', groups); mem.set('place', place); capture(); };
     const groupOf = (model) => groups.find((g) => g.id === place[model]) || groups.at(-1);
     const membersOf = (g) => U.loras.filter((l) => groupOf(l.model) === g);
     const assign = (model, id) => { if (id) place[model] = id; else delete place[model]; keepGroups(); };
@@ -704,10 +704,10 @@
     async function about(l, m) {                                                   // описание, версии, слова; выделил слово в тексте → запомнил
         const text = el('div', { className: 'hint', textContent: 'Читаю описание…' }), chips = el('div', { className: 'pills' }), ver = el('div'), shots = el('div', { className: 'shots' });
         const inp = el('input', { type: 'text', placeholder: 'Выдели слово в описании или впиши', ariaLabel: 'Своё триггер-слово', on: { keydown: (e) => { if (e.key === 'Enter') keep(); } } });
-        const keep = () => { const w = inp.value.trim().replace(/^[\s,]+|[\s,]+$/g, ''); if (!w) { inp.focus(); return; } own[l.model] = [...new Set([...(own[l.model] || []), w])]; mem.set('words', own); inp.value = ''; draw(); if (U.loras.includes(l)) put('loras'); };
+        const keep = () => { const w = inp.value.trim().replace(/^[\s,]+|[\s,]+$/g, ''); if (!w) { inp.focus(); return; } own[l.model] = [...new Set([...(own[l.model] || []), w])]; mem.set('words', own); capture(); inp.value = ''; draw(); if (U.loras.includes(l)) put('loras'); };
         const draw = () => {
             const mine = new Set(own[l.model] || []);
-            chips.replaceChildren(...wordsOf(l).map((w) => (mine.has(w) ? el('span', { className: 'ownw' }, wordBtn(w), icon('x', 'Забыть слово «' + w + '»', () => { own[l.model] = own[l.model].filter((x) => x !== w); mem.set('words', own); draw(); if (U.loras.includes(l)) put('loras'); }, 'mini')) : wordBtn(w))));
+            chips.replaceChildren(...wordsOf(l).map((w) => (mine.has(w) ? el('span', { className: 'ownw' }, wordBtn(w), icon('x', 'Забыть слово «' + w + '»', () => { own[l.model] = own[l.model].filter((x) => x !== w); mem.set('words', own); capture(); draw(); if (U.loras.includes(l)) put('loras'); }, 'mini')) : wordBtn(w))));
             if (!chips.children.length) chips.append(el('span', { className: 'hint', textContent: 'Автор слов не указал. Поищи в описании ниже.' }));
         };
         const sel = () => { const s = getSelection(), t = String(s).trim(); if (t && t.length < 300 && s.anchorNode && text.contains(s.anchorNode)) inp.value = t.replace(/\s+/g, ' '); };
@@ -1730,6 +1730,88 @@
 await past(); buttons(); show();                                           // страницу перезагрузили: запуски помнит Neo
         if (live.length) begin();
     }
+    // ───── общие для всех устройств: свои слова, группы и список лор с силой ─────
+    // Шифром в сейфе (keep.js), файл stack. Ключ → { at, v } или { at, gone }: w: слова модели, g: группа, p: где лежит модель, l: лора, go и lo порядок.
+    // Галочки «включена», свёрнутость и ход ползунка у каждого браузера свои. Первая встреча (join) только складывает и ничего не удаляет.
+    const share = mem.get('share', { joined: false, recs: {} }); let shareSay = '', shareBad = '', shareWait = 0, shareRun = Promise.resolve(), holding = false;
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), alive = (recs, p) => Object.keys(recs).filter((k) => k.startsWith(p) && !recs[k].gone);
+    const loraRec = (l) => ({ model: l.model, version: l.version, name: l.name, vname: l.vname, img: l.img, words: l.words, paid: l.paid, weight: l.weight });
+    const inOrder = (recs, what, p) => { const all = alive(recs, p), first = ((recs[what] || {}).v || []).map((x) => p + x).filter((k) => all.includes(k)); return [...first, ...all.filter((k) => !first.includes(k)).sort((a, b) => recs[a].at - recs[b].at || (a < b ? -1 : 1))].map((k) => k.slice(p.length)); };
+    function shareNow() {
+        const o = {};
+        for (const k in own) if (own[k].length) o['w:' + k] = own[k];
+        for (const g of groups) if (g.id) o['g:' + g.id] = { name: g.name, hue: g.hue };
+        for (const k in place) o['p:' + k] = place[k];
+        for (const l of U.loras) o['l:' + l.version] = loraRec(l);
+        return o;
+    }
+    const orders = () => [['go', 'g:', groups.filter((g) => g.id).map((g) => String(g.id))], ['lo', 'l:', [...new Set(U.loras.map((l) => String(l.version)))]]];
+    function capture(quiet) {                                                      // что изменилось здесь: сразу в запись, чуть позже в сейф
+        if (!share.joined) return;
+        const now = shareNow(), r = share.recs, at = Date.now(); let hit = false;
+        const stamp = (k, o) => { r[k] = { at: Math.max(at, (r[k] ? r[k].at : 0) + 1), ...o }; hit = true; };
+        for (const k in now) if (!r[k] || r[k].gone || !same(r[k].v, now[k])) stamp(k, { v: JSON.parse(JSON.stringify(now[k])) });
+        for (const p of ['w:', 'g:', 'p:', 'l:']) for (const k of alive(r, p)) if (!(k in now)) stamp(k, { gone: true });
+        for (const [k, p, v] of orders()) if (!same(inOrder(r, k, p), v)) stamp(k, { v });
+        if (hit) { mem.set('share', share); if (!quiet) { clearTimeout(shareWait); shareWait = setTimeout(shareSync, 2500); } }
+    }
+    function shareApply() {                                                        // запись → то, что на экране; объекты правим на месте, их держат строки списка
+        const r = share.recs, before = JSON.stringify([shareNow(), orders()]);
+        for (const k in own) delete own[k]; for (const k of alive(r, 'w:')) own[k.slice(2)] = [...r[k].v];
+        for (const k in place) delete place[k]; for (const k of alive(r, 'p:')) place[k.slice(2)] = r[k].v;
+        groups = [...inOrder(r, 'go', 'g:').map((id) => Object.assign(groups.find((g) => g.id === id) || { id, shut: false, muted: [] }, r['g:' + id].v)), groups.find((g) => !g.id)];
+        U.loras = inOrder(r, 'lo', 'l:').map((v) => Object.assign(U.loras.find((l) => String(l.version) === v) || { on: false, used: [] }, structuredClone(r['l:' + v].v)));
+        if (before === JSON.stringify([shareNow(), orders()])) return false;
+        mem.set('words', own); keepGroups(); save(); return true;
+    }
+    function shareJoin(far) {                                                      // первая встреча этого браузера с общим списком
+        mem.set('before-share', { loras: U.loras, groups, place, words: own });    // как было до слияния
+        const n = U.loras.length, main = !/^(neo|trainer)/.test(location.hostname) && n > ((far.main || {}).v || 0), at = main ? Date.now() : 1;       // список с пода главный: его сила, порядок и группы
+        for (const g of groups) {                                                  // такая же группа уже есть под другим номером: это одна группа
+            const twin = g.id && !far['g:' + g.id] && alive(far, 'g:').find((k) => far[k].v.name.trim().toLowerCase() === g.name.trim().toLowerCase() && !groups.some((x) => 'g:' + x.id === k));
+            if (twin) { for (const k in place) if (place[k] === g.id) place[k] = twin.slice(2); g.id = twin.slice(2); }
+        }
+        const now = shareNow(), r = {}, base = { g1: 'Персонажи', g2: 'Цвет', g3: 'Комплексные', g4: 'Одежда', g5: 'Эмоции' };
+        for (const k in now) {
+            const f = far[k], fresh = k.startsWith('g:') && base[k.slice(2)] === now[k].name && !Object.values(place).includes(k.slice(2));      // группа из коробки: чужая правка важнее
+            r[k] = { at: fresh ? 0 : f && f.gone ? Date.now() : at, v: now[k] };
+            if (k.startsWith('w:') && f && !f.gone) r[k] = { at: Math.max(Date.now(), f.at + 1), v: [...new Set(main ? [...now[k], ...f.v] : [...f.v, ...now[k]])] };
+        }
+        for (const [k, , v] of orders()) r[k] = { at: k === 'go' && same(v, Object.keys(base)) ? 0 : v.length ? at : 0, v };
+        if (main) r.main = { at, v: n };
+        share.recs = JSON.parse(JSON.stringify(r)); share.joined = true;
+    }
+    const mix = (a, b) => { const o = { ...a }; for (const k in b) if (!o[k] || b[k].at >= o[k].at) o[k] = b[k]; return o; };
+    const recPrint = (r) => JSON.stringify(Object.keys(r).sort().map((k) => [k, r[k]])), zip = async (bytes, s) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(s)).arrayBuffer());
+    const shareSync = () => (shareRun = shareRun.then(async () => {
+        await Keep.ready;
+        const was = shareBad; let redo = false;
+        if (Keep.state() !== 'open') shareBad = 'local';
+        else try {
+            await Keep.fresh();
+            const raw = await Keep.raw('stack'), far = raw ? JSON.parse(new TextDecoder().decode(await zip(raw, new DecompressionStream('gzip')))) : {};
+            while (holding || document.querySelector('.lora.drag')) await new Promise((r) => setTimeout(r, 400));      // не выдёргивать список из-под пальца
+            const first = !share.joined, had = new Set(U.loras.map((l) => l.version));
+            if (first) shareJoin(far); else capture(true);
+            share.recs = mix(share.recs, far); mem.set('share', share); redo = shareApply();
+            const add = U.loras.filter((l) => !had.has(l.version)).length;
+            if (first && add) { shareSay = `Список лор теперь общий. С других устройств добавилось: ${add}, пока выключены.`; redo = true; }
+            const now = recPrint(share.recs); if (now !== recPrint(far)) await Keep.raw('stack', await zip(new TextEncoder().encode(JSON.stringify(share.recs)), new CompressionStream('gzip')));
+            shareBad = '';
+        } catch (e) { shareBad = e.message; }
+        if ((redo || was !== shareBad) && cards.loras) put('loras');
+    }));
+    const shareHint = () => (shareSay || (shareBad && U.loras.length) ? el('div', { className: 'hint' }, shareBad === 'local' ? 'Список, группы и твои слова только в этом браузере. С паролем от превью они появятся на всех устройствах. ' : shareBad ? 'Общий список сейчас недоступен: ' + shareBad + '. Правки сохранены здесь и уйдут позже. ' : shareSay + ' ',
+        el('button', { type: 'button', className: 'btn', textContent: shareBad === 'local' ? 'Ввести пароль' : shareBad ? 'Ещё раз' : 'Понятно', on: { click: () => { if (shareBad === 'local') settings(); else if (shareBad) shareSync(); else { shareSay = ''; put('loras'); } } } })) : null);
+    if (share.joined) {                                                            // запись новее экрана, если вкладок было две; о чём в ней ни слова, то новое и остаётся
+        const now = shareNow(); for (const k in now) if (!share.recs[k]) share.recs[k] = { at: Date.now(), v: JSON.parse(JSON.stringify(now[k])) };
+        shareApply();
+    }
+    { let st = ''; Keep.onchange(() => { const s = Keep.state(); if (s !== st) { st = s; shareSync(); } }); let last = Date.now();
+        document.addEventListener('visibilitychange', () => { if (!document.hidden ? Date.now() - last > 20000 : share.joined) { last = Date.now(); clearTimeout(shareWait); shareSync(); } });
+        addEventListener('pointerdown', () => { holding = true; }, true); for (const n of ['pointerup', 'pointercancel', 'dragend', 'blur']) addEventListener(n, () => { holding = false; }, true); }
+    shareSync();
+
     $('imp').innerHTML = svg('wand'); $('cmp').innerHTML = svg('cmp'); $('cmp').onclick = () => { const s = opened(); if (s) compare(s); };
     $('imp').onclick = async () => { const s = opened(); if (!s) return; try { const r = await fetch('api/image/' + s.key); if (!r.ok) throw 0; const f = flow().find((x) => x.images.includes(s)); upTake(await r.blob(), 'из ленты', s.prompt || (f && f.prompt.length < 160 ? f.prompt : '')); } catch { oops('Эта картинка уже стёрлась на поде'); } };
     $('dl').innerHTML = svg('down'); $('face').innerHTML = svg('face'); $('face').onclick = () => { const s = opened(); if (s) toFace(s); }; $('prev').innerHTML = svg('left'); $('next').innerHTML = svg('right'); theme();
