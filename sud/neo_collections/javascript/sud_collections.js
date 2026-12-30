@@ -400,6 +400,7 @@
             };
             const parts = [block('Об этой версии', iv.about), block('Описание', inf.about)].filter(Boolean);
             about.replaceChildren(...parts, ...(inf.tags.length ? [el('small', { textContent: 'Теги: ' + inf.tags.join(', ') })] : []));
+            if (H.ru && parts.length) about.prepend(H.ru(about));                  // в /sud: перевод описания
         }
         async function load(add) {
             const my = ++G.turn, cv = e.v();

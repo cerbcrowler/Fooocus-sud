@@ -25,6 +25,7 @@
         grip: '<circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/>',
         gear: '<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>', play: '<path d="m6 3 14 9-14 9z"/>',
         folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+        into: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6M9 13.500l3 3 3-3"/>',
         plus: '<path d="M5 12h14M12 5v14"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', check: '<path d="M20 6 9 17l-5-5"/>',
         cloud: '<path d="M12 13v8l-4-4M12 21l4-4"/><path d="M4.4 15.3A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.4 8.3"/>',
         eye: '<path d="M2 12.3a1 1 0 0 1 0-.7 10.8 10.8 0 0 1 20 0 1 1 0 0 1 0 .7 10.8 10.8 0 0 1-20 0"/><circle cx="12" cy="12" r="3"/>',
@@ -308,7 +309,7 @@
         return U.loras.filter((l) => !(l.on && l.weight) && wordsOf(l).some((w) => !live.has(w) && says(w)));
     };
     function lost() {
-        const ls = lostNow(), n = $('lost'); n.hidden = !ls.length;
+        const ls = lostNow(), n = $('lost'); n.hidden = !ls.length; tintPrompt();
         if (ls.length) n.replaceChildren(el('span', { textContent: (ls.length > 1 ? 'Слова в промпте есть, а лоры выключены:' : 'Слово в промпте есть, а лора выключена:') }), ...ls.slice(0, 4).map((l) => el('button', { type: 'button', className: 'btn', textContent: 'Включить ' + l.name, on: { click: () => { if (!l.weight) l.weight = 1; if (l.on) { save(); put('loras'); lost(); } else enlist(l); } } })));
     }
     function addLora(m, v) {
@@ -743,7 +744,7 @@
             chips.replaceChildren(...wordsOf(l).map((w) => (mine.has(w) ? el('span', { className: 'ownw' }, wordBtn(w, l), icon('x', 'Забыть слово «' + w + '»', () => { own[l.model] = own[l.model].filter((x) => x !== w); mem.set('words', own); capture(); draw(); if (U.loras.includes(l)) put('loras'); }, 'mini')) : wordBtn(w, l))));
             if (!chips.children.length) chips.append(el('span', { className: 'hint', textContent: 'Автор слов не указал. Поищи в описании ниже.' }));
         };
-        const sel = () => { const s = getSelection(), t = String(s).trim(); if (t && t.length < 300 && s.anchorNode && text.contains(s.anchorNode)) inp.value = t.replace(/\s+/g, ' '); };
+        const sel = () => { const s = getSelection(), t = String(s).trim(); if (t && t.length < 300 && s.anchorNode && text.contains(s.anchorNode) && !text.querySelector('.rub.on')) inp.value = t.replace(/\s+/g, ' '); };
         document.addEventListener('selectionchange', sel);
         const d = dialog(l.name, 'about', el('div', { className: 'dbody' }, ver, groupPick(l), faceBox(l), el('h3', { textContent: 'Триггер-слова' }), el('div', { className: 'hint', textContent: 'Нажми, и слово встанет в промпт. Нажми ещё раз, и уйдёт.' }), chips,
             el('div', { className: 'bar2' }, inp, el('button', { type: 'button', className: 'btn', textContent: 'Запомнить', on: { click: keep } })), shots, el('h3', { textContent: 'Описание' }), text,
@@ -875,10 +876,38 @@
         draw();
         return box;
     }
+    // «Перевести» у описания: меняем сам текст внутри, поэтому ссылки, списки и кнопки остаются. Второе нажатие возвращает оригинал
+    const told = new Map();
+    function inRussian(root) {
+        const runs = [], LINE = /^(P|LI|UL|OL|DIV|H\d|BLOCKQUOTE|SECTION|TABLE|TBODY|TR|TD|TH|HR)$/; let cur = [], apart = false;
+        const flush = () => { if (cur.length) { if (apart) runs.push(...cur.map((x) => [x])); else runs.push(cur); } cur = []; apart = false; };
+        const walk = (n) => { for (const x of n.childNodes) {
+            if (x.nodeType === 3) { if (x.data.trim()) cur.push(x); } else if (x.nodeName === 'BR') flush();
+            else if (/^(BUTTON|CODE|PRE|SMALL)$/.test(x.nodeName)) { apart = true; }      // примеры промптов остаются как есть
+            else if (LINE.test(x.nodeName)) { flush(); walk(x); flush(); } else { if (x.nodeName === 'A') apart = true; walk(x); }
+        } };
+        walk(root); flush();
+        const jobs = runs.map((ns) => ({ ns, was: ns.map((x) => x.data), s: ns.map((x) => x.data).join('').replace(/\s+/g, ' ').trim() })).filter((j) => /\p{L}{2}/u.test(j.s) && !RUS.test(j.s) && !/^https?:\/\/\S+$/.test(j.s));
+        if (!jobs.length) return '';
+        const say = el('span', { className: 'hint', role: 'status' }), b = el('button', { type: 'button', className: 'btn', textContent: 'Перевести', title: 'Описание уйдёт в DeepL и вернётся на русском', on: { click: flip } }), box = el('div', { className: 'rub' }, b, say);
+        async function flip() {
+            if (box.classList.contains('on')) { for (const j of jobs) j.ns.forEach((x, i) => { x.data = j.was[i]; }); box.classList.remove('on'); b.textContent = 'Перевести'; say.textContent = ''; return; }
+            const need = [...new Set(jobs.map((j) => j.s))].filter((s) => !told.has(s)); b.disabled = true;
+            try {
+                for (let i = 0; i < need.length; i += 30) { say.textContent = need.length > 30 ? `Перевожу: ${i} из ${need.length}` : 'Перевожу…'; const part = need.slice(i, i + 30), out = await Wild.translate(part, 'RU', null, false); part.forEach((s, k) => told.set(s, out[k])); }
+            } catch (e) { say.textContent = 'Не получилось: ' + e.message; b.disabled = false; return; }
+            for (const j of jobs) {                                                // перевод встаёт в самый длинный кусок строки, чтобы вся она не стала жирной
+                const at = j.was.reduce((m, x, i) => (x.length > j.was[m].length ? i : m), 0), all = j.was.join('');
+                j.ns.forEach((x, i) => { x.data = i === at ? (/^\s/.test(all) ? ' ' : '') + told.get(j.s) + (/\s$/.test(all) ? ' ' : '') : ''; });
+            }
+            box.classList.add('on'); b.disabled = false; b.textContent = 'Показать оригинал'; say.textContent = 'Слова для промпта бери из оригинала: здесь они тоже переведены.';
+        }
+        return box;
+    }
     function story(model, version, text, shots) {                                  // описание и примеры картинок
         const mine = text.turn = (text.turn || 0) + 1, ok = () => text.turn === mine, tail = fromHF({ model }) ? '&repo=' + encodeURIComponent(U.hf || '') : '';
         text.className = 'hint'; text.textContent = 'Читаю описание…'; shots.replaceChildren();
-        col('info?model=' + model + tail).then((i) => { if (!ok()) return; const v = i.versions[version]; text.className = ''; text.replaceChildren(...(v && v.about ? [el('h4', { textContent: 'Об этой версии' }), safe(v.about)] : []), i.about ? safe(i.about) : 'Автор ничего не написал.'); }, (e) => { text.textContent = e.message; });
+        col('info?model=' + model + tail).then((i) => { if (!ok()) return; const v = i.versions[version]; text.className = ''; text.replaceChildren(...(v && v.about ? [el('h4', { textContent: 'Об этой версии' }), safe(v.about)] : []), i.about ? safe(i.about) : 'Автор ничего не написал.'); text.prepend(inRussian(text)); }, (e) => { text.textContent = e.message; });
         col(`gallery?model=${model}&version=${version}${tail}`).then((g) => { if (ok()) shots.replaceChildren(...g.items.slice(0, 12).map((x) => el('a', { href: x.big, target: '_blank', rel: 'noopener noreferrer', title: 'Открыть крупно' }, pic({ url: x.thumb, adult: x.adult }, 'shot')))); }, () => { /* без примеров */ });
     }
 
@@ -955,10 +984,59 @@
         if (!s) { if ($('lb').open && !album) $('lb').close(); return; }
         const i = all.indexOf(s), r = flow().find((x) => x.images.includes(s)), m = r.images.indexOf(s) + 1;
         $('prev').disabled = i <= 0; $('next').disabled = i >= all.length - 1;
-        $('dl').href = src; $('dl').download = s.file;
+        $('dl').href = src; $('dl').download = s.file; savedMark($('dl'));
         $('info').textContent = [r.images.length > 1 && `${m} из ${r.images.length}`, s.up && (s.how || 'улучшение') + ' ' + s.up, 'сид ' + s.seed, s.seconds + ' с', s.vae && s.vae !== 'qwen_image_vae.safetensors' && 'VAE ' + vaeName(s.vae).split(' · ')[0]].filter(Boolean).join(' · ');
         if ($('lb').open && !album) zoomShow();
     }
+    // ───── папка для картинок: кнопка «Сохранить» кладёт файл сразу туда. Умеют Chrome и Edge, в остальных обычное скачивание ─────
+    const canDir = 'showDirectoryPicker' in window, saved = new Set(), saving = new Set(); let dir = null, toastT = 0;
+    const dirDb = (mode, fn) => new Promise((res, rej) => { const o = indexedDB.open('sudsave', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => rej(o.error); o.onsuccess = () => { const t = o.result.transaction('kv', mode), r = fn(t.objectStore('kv')); t.oncomplete = () => { o.result.close(); res(r.result); }; t.onerror = t.onabort = () => { o.result.close(); rej(t.error); }; }; });
+    function toast(text) {                                                         // поверх всего, даже открытого окна и просмотра
+        let n = $('toast'); if (!n) { n = el('div', { id: 'toast', className: 'toast', role: 'status' }); n.popover = 'manual'; document.body.append(n); }
+        n.textContent = text; if (n.matches(':popover-open')) n.hidePopover(); n.showPopover(); clearTimeout(toastT); toastT = setTimeout(() => n.hidePopover(), 4000);
+    }
+    function drawDir() {
+        const b = $('dir'); b.hidden = !canDir; b.innerHTML = svg('into') + '<span></span>'; b.lastChild.textContent = dir ? dir.name : 'Папка'; b.classList.toggle('on', !!dir);
+        b.title = dir ? `Картинки сохраняются в папку «${dir.name}»` : 'Выбрать папку, куда сохранять картинки'; b.ariaLabel = b.title;
+    }
+    function savedMark(a) { const on = saved.has(a.download); if (a.classList.contains('got') !== on) { a.classList.toggle('got', on); a.innerHTML = svg(on ? 'check' : 'down'); a.title = a.ariaLabel = on ? 'Уже сохранена. Нажми, чтобы проверить' : 'Сохранить эту картинку'; } }
+    async function pickDir() {
+        let h; try { h = await showDirectoryPicker({ id: 'sud-pictures', mode: 'readwrite', startIn: 'pictures' }); } catch (e) { if (e.name !== 'AbortError') toast('Браузер не дал выбрать папку: ' + e.message); return false; }
+        if (dir && !await dir.isSameEntry(h).catch(() => false)) { saved.clear(); document.querySelectorAll('a.got').forEach(savedMark); }
+        dir = h; drawDir(); try { await dirDb('readwrite', (s) => s.put(h, 'dir')); } catch { toast('Папку запомнил только до закрытия страницы'); return true; }
+        toast(`Теперь картинки сохраняются в «${h.name}»`); return true;
+    }
+    function dirBox() {
+        const d = dialog('Папка для картинок', 'about', el('div', { className: 'dbody' }, el('div', {}, 'Кнопка «Сохранить» кладёт картинку в папку ', el('b', { textContent: dir.name }), '.'),
+            el('div', { className: 'bar2' }, el('button', { type: 'button', className: 'btn go1', textContent: 'Выбрать другую', on: { click: async () => { if (await pickDir()) d.close(); } } }),
+                el('button', { type: 'button', className: 'btn', textContent: 'Скачивать как обычно', on: { click: async () => { dir = null; saved.clear(); document.querySelectorAll('a.got').forEach(savedMark); drawDir(); d.close(); await dirDb('readwrite', (s) => s.delete('dir')).catch(() => {}); } } })),
+            el('div', { className: 'hint', textContent: 'После нового запуска браузер может переспросить разрешение: выбери «Разрешать при каждом посещении».' })));
+    }
+    async function saveTo(href, name) {
+        const usual = (why) => { el('a', { href, download: name }).click(); toast(why + ' Скачал как обычно.'); };
+        if (saving.has(name)) return; saving.add(name);
+        const to = dir; let made = '';
+        try {
+            if (await to.queryPermission({ mode: 'readwrite' }) !== 'granted' && await to.requestPermission({ mode: 'readwrite' }) !== 'granted') return usual(`Нет разрешения писать в «${to.name}».`);
+            const r = await fetch(href); if (!r.ok) { toast('Картинка не открылась, сохранить не вышло'); return; }
+            const blob = await r.blob(), dot = name.lastIndexOf('.'); let n = name;
+            for (let i = 2; ; i++) {                                               // чужой файл с тем же именем не затираем
+                let have = null; try { have = await (await to.getFileHandle(n)).getFile(); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+                if (!have) break; if (have.size === blob.size) { saved.add(name); toast(`Уже лежит в «${to.name}»`); return; }
+                n = `${name.slice(0, dot)} (${i})${name.slice(dot)}`;
+            }
+            const f = await to.getFileHandle(n, { create: true }); made = n;
+            const w = await f.createWritable(); try { await w.write(blob); await w.close(); } catch (e) { await w.abort().catch(() => {}); throw e; }
+            made = ''; saved.add(name); toast(`Сохранил в «${to.name}»`);
+        } catch (e) {
+            if (made) await to.removeEntry(made).catch(() => {});
+            usual(e.name === 'NotFoundError' ? `Папка «${to.name}» не нашлась, выбери её заново.` : `В «${to.name}» не записалось: ${e.message}.`);
+        } finally { saving.delete(name); document.querySelectorAll('a.save, #lbdl').forEach(savedMark); }
+    }
+    document.addEventListener('click', (e) => { const a = e.target.closest('a.save, #lbdl'); if (!a || !dir || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); saveTo(a.href, a.download); });
+    $('dir').onclick = () => { if (dir) dirBox(); else pickDir(); };
+    drawDir(); if (canDir) dirDb('readonly', (s) => s.get('dir')).then((h) => { if (h && !dir) { dir = h; drawDir(); } }, () => { /* без папки */ });
+
     const step = (d) => { const all = pics(), n = all.indexOf(opened()); if (n >= 0 && all[n + d]) look(all[n + d].key); };
 
     // ───── окно «Мои коллекции»: сама вкладка из sudden-collections, здесь только то, куда ведут её кнопки ─────
@@ -968,7 +1046,7 @@
     const lora = (x, weight) => ({ model: x.model, version: x.version, name: x.title, vname: x.vname, img: x.img, words: x.words || [], paid: x.paid || '', weight, on: true, used: [] });
     const flat = (s) => String(s).toLowerCase().replace(/\+/g, 'p').replace(/[^a-z0-9]/g, '');
     window.SudcolHost = {
-        album: myShots,
+        album: myShots, ru: inRussian,
         face: (model, img) => face(model, img, ''),                                // своё превью лоры вместо картинки с civitai
         base: '../sudcol/', label: 'В лоры', early: true, word: addWord, changed: async () => { await pull(); try { S = await call('refresh', {}); settle(); put('model'); } catch { /* покажет следующий опрос */ } }, blur, edited: () => { shelf.cols = []; shelf.items.clear(); shelf.hf = null; },
         weight: (id, ver) => U.loras.find((l) => (ver ? l.version === ver : l.model === id))?.weight, has: (x) => !!inList(x)?.on,
@@ -1482,6 +1560,22 @@
     }
     const chunks = (t) => [...t.matchAll(/[^\n]+?(?:[.!?]+(?=\s|$)|(?=\n|$))/g)].map((m) => { const s = m[0].trim(); return { s, at: m.index + m[0].indexOf(s) }; }).filter((c) => c.s);
     const said = new Map();                                                        // предложение → перевод, пока открыта страница: второй раз знаки не тратим
+    // подсветка одна на окошко и большой режим: под прозрачным полем лежит тот же текст, но цветной. r = места, занятые поиском
+    function tint(v, r = []) {
+        const free = (a, b) => !r.some(([x, y]) => a < y && b > x);
+        const mark = (re, cls) => { for (const m of v.matchAll(re)) { const b = m.index + m[0].length; if (m[0] && free(m.index, b)) r.push([m.index, b, typeof cls === 'function' ? cls(m) : cls]); } };
+        mark(/__((?:(?!__)[\p{L}\p{N} .\-_/]){1,80}?)__/gu, (m) => (Wild.find(m[1]) ? 'wc' : 'lost'));
+        const w = [...new Set(U.loras.filter((l) => l.on).flatMap(wordsOf))].filter(Boolean).sort((a, b) => b.length - a.length);
+        if (w.length) mark(new RegExp(w.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g'), 'lw1');
+        mark(/[{}|]/g, 'br');
+        r.sort((a, b) => a[0] - b[0]); const out = []; let i = 0;
+        for (const [a, b, c] of r) { out.push(v.slice(i, a), el('span', { className: c, textContent: v.slice(a, b) })); i = b; }
+        return [...out, v.slice(i) + '\n'];
+    }
+    function tintPrompt() { $('punder').replaceChildren(...tint($('prompt').value)); $('punder').scrollTop = $('prompt').scrollTop; }
+    $('prompt').addEventListener('scroll', () => { $('punder').scrollTop = $('prompt').scrollTop; }, { passive: true });
+    new ResizeObserver(() => { $('punder').scrollTop = $('prompt').scrollTop; }).observe($('prompt'));
+    Wild.onchange(tintPrompt);
     let promptOpen = false;
     function promptRoom(p) {                                                       // p = пресет: правим его, а не текущий промпт
         if (promptOpen) return; promptOpen = true;
@@ -1496,15 +1590,7 @@
 
         // подсветка: под прозрачным полем лежит тот же текст, но цветной
         function paintText() {
-            const v = t.value, r = hits(), free = (a, b) => !r.some(([x, y]) => a < y && b > x);
-            const mark = (re, cls) => { for (const m of v.matchAll(re)) { const b = m.index + m[0].length; if (m[0] && free(m.index, b)) r.push([m.index, b, typeof cls === 'function' ? cls(m) : cls]); } };
-            mark(/__((?:(?!__)[\p{L}\p{N} .\-_/]){1,80}?)__/gu, (m) => (Wild.find(m[1]) ? 'wc' : 'lost'));
-            const w = [...new Set(U.loras.filter((l) => l.on).flatMap(wordsOf))].filter(Boolean).sort((a, b) => b.length - a.length);
-            if (w.length) mark(new RegExp(w.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g'), 'lw1');
-            mark(/[{}|]/g, 'br');
-            r.sort((a, b) => a[0] - b[0]); const out = []; let i = 0;
-            for (const [a, b, c] of r) { out.push(v.slice(i, a), el('span', { className: c, textContent: v.slice(a, b) })); i = b; }
-            under.replaceChildren(...out, v.slice(i) + '\n');
+            under.replaceChildren(...tint(t.value, hits()));
         }
         function place(at) {                                                       // показать место в тексте
             let n = at; const w = document.createTreeWalker(under, NodeFilter.SHOW_TEXT);
@@ -1729,7 +1815,7 @@
         if (album) {
             const a = album.list[album.at], im = $('lbimg');
             $('lbinfo').textContent = [album.list.length > 1 && `${album.at + 1} из ${album.list.length}`, album.name].filter(Boolean).join(' · '); $('lbprev').disabled = !album.at; $('lbnext').disabled = album.at >= album.list.length - 1;
-            Object.assign(Z, { key: a.url, w: a.w, h: a.h }); im.width = a.w; im.height = a.h; im.style.backgroundImage = ''; im.src = a.url; $('lbdl').href = a.url; $('lbdl').download = a.file; zAll();
+            Object.assign(Z, { key: a.url, w: a.w, h: a.h }); im.width = a.w; im.height = a.h; im.style.backgroundImage = ''; im.src = a.url; $('lbdl').href = a.url; $('lbdl').download = a.file; savedMark($('lbdl')); zAll();
             return;
         }
         const s = opened(), im = $('lbimg');
@@ -1737,7 +1823,7 @@
         if (Z.key === s.key) return;
         Object.assign(Z, { key: s.key, w: s.w || 1024, h: s.h || 1024 });
         im.width = Z.w; im.height = Z.h; im.style.backgroundImage = `url(api/thumb/${s.key})`; im.src = 'api/image/' + s.key;      // пока грузится большая, видна миниатюра
-        $('lbdl').href = im.src; $('lbdl').download = s.file;
+        $('lbdl').href = im.src; $('lbdl').download = s.file; savedMark($('lbdl'));
         zAll();
     }
     function zoom() {
@@ -1870,7 +1956,7 @@ await past(); buttons(); show();                                           // с
     $('imp').innerHTML = svg('wand'); $('cmp').innerHTML = svg('cmp'); $('cmp').onclick = () => { const s = opened(); if (s) compare(s); };
     $('imp').onclick = async () => { const s = opened(); if (!s) return; try { const r = await fetch('api/image/' + s.key); if (!r.ok) throw 0; const f = flow().find((x) => x.images.includes(s)); upTake(await r.blob(), 'из ленты', s.prompt || (f && f.prompt.length < 160 ? f.prompt : '')); } catch { oops('Эта картинка уже стёрлась на поде'); } };
     $('dl').innerHTML = svg('down'); $('face').innerHTML = svg('face'); $('face').onclick = () => { const s = opened(); if (s) toFace(s); }; $('prev').innerHTML = svg('left'); $('next').innerHTML = svg('right'); theme();
-    $('prompt').value = U.prompt; $('negative').value = U.negative; counted();
+    $('prompt').value = U.prompt; $('negative').value = U.negative; counted(); tintPrompt();
     for (const k of ['prompt', 'negative']) {
         $(k).addEventListener('input', () => { U[k] = $(k).value; save(); if (k === 'prompt') { words(); wildMarks(); } });
         $(k).addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!$('gen').disabled) generate(); } });

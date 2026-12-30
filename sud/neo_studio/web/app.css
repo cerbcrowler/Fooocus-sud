@@ -82,7 +82,13 @@ main.main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax
 .prompt { background: var(--panel); border: 1px solid var(--line2); border-radius: 12px; padding: 10px 12px; }
 .prompt:focus-within { border-color: var(--acc); }
 .prompt textarea { width: 100%; resize: none; field-sizing: content; max-height: 34dvh; border: 0; outline: none; background: transparent; line-height: 1.5; display: block; font-size: 15px; }
-.prompt #prompt { min-height: 4.5em; }
+.pwrap { display: grid; position: relative; }
+.pwrap > * { scrollbar-gutter: stable; scrollbar-width: thin; }
+.pwrap > * { padding: 2px; }
+.pwrap pre { position: absolute; inset: 0; margin: 0; overflow: hidden; pointer-events: none; font: inherit; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: break-word; }
+.prompt #prompt { min-height: 4.5em; color: transparent; caret-color: var(--fg); position: relative; }
+#prompt::placeholder { color: var(--dim); }
+#prompt::selection { background: color-mix(in srgb, var(--acc) 45%, transparent); color: transparent; }
 .prompt #prompt.tall { field-sizing: fixed; height: var(--ph); max-height: none; }
 .neg { border-top: 1px dashed var(--line2); margin-top: 8px; padding-top: 8px; }
 .neg textarea { color: var(--fg2); }
@@ -168,7 +174,7 @@ select, input[type=number] { width: 100%; background: var(--bg); border: 1px sol
   .go .btn { min-height: 46px; }
   .btn, .ic, select, input[type=number] { min-height: 40px; }
   .ic { width: 42px; }
-  select, input, textarea, .prompt textarea { font-size: 16px; }   /* меньше — айфон сам приближает страницу */
+  select, input, textarea, .prompt textarea, .pwrap pre { font-size: 16px; }   /* меньше — айфон сам приближает страницу */
   .body .r input[type=number] { font-size: 15px; }
   .body .r input[type=range] { height: 32px; }
   .pill { min-height: 36px; }
@@ -487,10 +493,10 @@ button.gdot:hover i { outline: 2px solid var(--g); outline-offset: 2px; }
 .pin textarea::placeholder { color: var(--dim); }
 .pin textarea::selection { background: color-mix(in srgb, var(--acc) 45%, transparent); color: transparent; }
 .pin pre { pointer-events: none; }
-.pin .wc { color: var(--acc); background: var(--acc-bg); border-radius: 4px; }
-.pin .lost { color: var(--red); text-decoration: underline wavy; }
-.pin .lw1 { color: var(--yel); }
-.pin .br { color: var(--red); }
+.pin .wc, .pwrap .wc { color: var(--acc); background: var(--acc-bg); border-radius: 4px; }
+.pin .lost, .pwrap .lost { color: var(--red); text-decoration: underline wavy; }
+.pin .lw1, .pwrap .lw1 { color: var(--yel); }
+.pin .br, .pwrap .br { color: var(--red); }
 .pin .hit { background: var(--yel); color: #1d2021; border-radius: 3px; }
 [data-theme=light] .pin .hit { color: #fbf1c7; }
 .pside { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -552,3 +558,12 @@ button.gdot:hover i { outline: 2px solid var(--g); outline-offset: 2px; }
 .asleep { border: 1px solid var(--yel); color: var(--yel); border-radius: 10px; padding: 7px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13.5px; }
 .asleep[hidden] { display: none; }
 @media (max-width: 860px) { .asleep .btn { min-height: 40px; } }
+/* папка для картинок, перевод описания */
+.dirb span { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dirb { display: inline-flex; align-items: center; gap: 7px; }
+.dirb.on { color: var(--acc); }
+.dirb[hidden] { display: none; }
+@media (max-width: 1100px) { .dirb span { display: none; } }
+.ic.got { color: var(--acc); border-color: var(--acc); }
+.toast { inset: auto auto 90px 50%; transform: translateX(-50%); margin: 0; max-width: min(92vw, 520px); background: var(--card); color: var(--fg); border: 1px solid var(--acc); border-radius: 10px; padding: 9px 14px; font-size: 14px; overflow-wrap: anywhere; }
+.rub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; }

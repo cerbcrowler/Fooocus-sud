@@ -22,6 +22,7 @@
   <span class="st" id="conn"><i class="dot"></i><span>подключаюсь…</span></span>
   <div class="sys" id="sys" hidden></div>
   <button class="btn cols" id="cols" type="button" title="Мои коллекции civitai" aria-label="Мои коллекции"></button>
+  <button class="btn dirb" id="dir" type="button" hidden></button>
   <a class="btn" href="../" title="Обычный интерфейс Neo: img2img и всё остальное"><span><span class="wideonly">Обычный </span>Neo</span></a>
   <button class="ic" id="theme" type="button"></button>
   <button class="ic" id="gear" type="button" title="Настройки" aria-label="Настройки"></button>
@@ -52,7 +53,7 @@
     <div class="ask">
     <div class="ptop" id="ptop" role="separator" aria-orientation="horizontal" aria-label="Высота промпта" tabindex="0" title="Потяни, чтобы изменить высоту. Двойной щелчок: снова по тексту"></div>
     <div class="prompt">
-      <textarea id="prompt" rows="3" placeholder="Что нарисовать? Пиши обычными фразами" aria-label="Промпт"></textarea>
+      <div class="pwrap"><pre id="punder" aria-hidden="true"></pre><textarea id="prompt" rows="3" placeholder="Что нарисовать? Пиши обычными фразами" aria-label="Промпт"></textarea></div>
       <div class="neg" id="neg" hidden><textarea id="negative" rows="2" placeholder="Чего не должно быть (негатив)" aria-label="Негативный промпт"></textarea></div>
     </div>
     <div class="prow">
