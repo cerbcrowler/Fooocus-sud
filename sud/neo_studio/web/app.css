@@ -547,3 +547,8 @@ button.gdot:hover i { outline: 2px solid var(--g); outline-offset: 2px; }
 .tile.alien .tpick { opacity: .5; }
 .tile.alien .tpick:hover { border-color: var(--line); }
 .tpick img.big:not([src]) { visibility: hidden; }
+
+/* слово лоры в промпте есть, а лора выключена */
+.asleep { border: 1px solid var(--yel); color: var(--yel); border-radius: 10px; padding: 7px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13.5px; }
+.asleep[hidden] { display: none; }
+@media (max-width: 860px) { .asleep .btn { min-height: 40px; } }

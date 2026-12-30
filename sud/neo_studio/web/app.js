@@ -56,7 +56,7 @@
     const was = mem.get('set', {});
     const U = { ...START, ...was, extra: { ...START.extra, ...was.extra }, hr: { ...START.hr, ...was.hr } };
     let sizes = mem.get('sizes', null) || SIZES, edit = false;
-    const save = () => { mem.set('set', U); summary(); preMarks(); capture(); };
+    const save = () => { mem.set('set', U); summary(); preMarks(); capture(); lost(); };
     if (!Array.isArray(U.loras)) U.loras = [];
     let S = null;                                                                 // что есть в Neo
     let halted = false, live = [], runs = [], timer = 0;                           // очередь запусков (первый рисуется) и готовые, новые сверху
@@ -287,13 +287,29 @@
         const t = area().value, i = t.indexOf(w);
         if (i >= 0) write((t.slice(0, i).replace(/[\s,]+$/, '') + ', ' + t.slice(i + w.length).replace(/^[\s,]+/, '')).replace(/^, |, $/g, ''));
     }
-    const words = () => { for (const b of document.querySelectorAll('.word')) { const on = hasWord(b.dataset.w); b.classList.toggle('on', on); b.ariaPressed = on; } };
-    const wordBtn = (w) => { const b = el('button', { type: 'button', className: 'pill word' + (hasWord(w) ? ' on' : ''), title: w, textContent: w, ariaPressed: hasWord(w), on: { click: () => (hasWord(w) ? dropWord(w) : addWord(w)) } }); b.dataset.w = w; return b; };
+    const words = () => { for (const b of document.querySelectorAll('.word')) { const on = hasWord(b.dataset.w); b.classList.toggle('on', on); b.ariaPressed = on; } lost(); };
+    const wordBtn = (w, l) => { const b = el('button', { type: 'button', className: 'pill word' + (hasWord(w) ? ' on' : ''), title: w, textContent: w, ariaPressed: hasWord(w), on: { click: () => { if (hasWord(w)) dropWord(w); else { addWord(w); if (l && area() === $('prompt')) enlist(l); } } } }); b.dataset.w = w; return b; };      // слово без самой лоры ничего не даёт: включаем и её
     const own = mem.get('words', {}), wordsOf = (l) => [...new Set([...l.words, ...(own[l.model] || [])])];
     const busy = (w, not) => U.loras.some((o) => o !== not && o.on && wordsOf(o).includes(w));     // слово нужно и другой включённой лоре
     function turn(l, on) {                                                         // выключили лору — её слова уходят из промпта, включили — возвращаются
         if (on) { l.on = true; for (const w of l.used || []) addWord(w); l.used = []; } else { l.used = wordsOf(l).filter(hasWord); l.on = false; for (const w of l.used) if (!busy(w, l)) dropWord(w); }
         save();
+    }
+    function enlist(l) {                                                           // лора точно рисует: нет в списке — встаёт, выключена — включается
+        const have = U.loras.find((x) => x.version === l.version);
+        if (have && have.on) return;
+        if (have) turn(have, true); else { U.loras.push(Object.assign(l, { weight: l.weight || 1, on: true, used: [] })); save(); want(l); }
+        unfold(l.model); put('loras'); lost();
+    }
+    // слово лоры в промпте есть, а сама лора выключена: без подсказки это не заметить, лицо просто выходит чужое
+    const lostNow = () => {
+        const t = U.prompt.toLowerCase(), says = (w) => { const k = w.toLowerCase().replace(/^[\s,]+|[\s,]+$/g, ''), i = k.length > 2 ? t.indexOf(k) : -1; return i >= 0 && !/[\p{L}\p{N}]/u.test((t[i - 1] || ' ') + (t[i + k.length] || ' ')); };
+        const live = new Set(U.loras.filter((l) => l.on && l.weight).flatMap(wordsOf));
+        return U.loras.filter((l) => !(l.on && l.weight) && wordsOf(l).some((w) => !live.has(w) && says(w)));
+    };
+    function lost() {
+        const ls = lostNow(), n = $('lost'); n.hidden = !ls.length;
+        if (ls.length) n.replaceChildren(el('span', { textContent: (ls.length > 1 ? 'Слова в промпте есть, а лоры выключены:' : 'Слово в промпте есть, а лора выключена:') }), ...ls.slice(0, 4).map((l) => el('button', { type: 'button', className: 'btn', textContent: 'Включить ' + l.name, on: { click: () => { if (!l.weight) l.weight = 1; if (l.on) { save(); put('loras'); lost(); } else enlist(l); } } })));
     }
     function addLora(m, v) {
         U.loras.push({ model: m.id, version: v.id, name: m.name, vname: v.name, img: v.img, words: v.words, paid: v.paid, weight: 1, on: true, used: [] });
@@ -347,7 +363,7 @@
             el('div', { className: 'lt' }, grip, el('input', { type: 'checkbox', checked: l.on, ariaLabel: 'Включить ' + l.name, on: { change: (e) => { turn(l, e.target.checked); arrange(); } } }),
                 el('button', { type: 'button', className: 'lname', title: 'Описание и триггер-слова', on: { click: () => about(l) } }, face(l.model, l.img, 'th'), el('span', {}, el('span', { className: 'lnm', textContent: l.name }), el('small', { textContent: [l.vname, l.paid].filter(Boolean).join(' · ') }))),
                 mark, icon('x', 'Убрать из списка', () => dropLora(l), 'mini')),
-            el('div', { className: 'lw' }, a, c, b), wordsOf(l).length > 0 && el('div', { className: 'pills' }, wordsOf(l).map(wordBtn)));
+            el('div', { className: 'lw' }, a, c, b), wordsOf(l).length > 0 && el('div', { className: 'pills' }, wordsOf(l).map((w) => wordBtn(w, l))));
         box.lora = l;
         return box;
     }
@@ -724,7 +740,7 @@
         const keep = () => { const w = inp.value.trim().replace(/^[\s,]+|[\s,]+$/g, ''); if (!w) { inp.focus(); return; } own[l.model] = [...new Set([...(own[l.model] || []), w])]; mem.set('words', own); capture(); inp.value = ''; draw(); if (U.loras.includes(l)) put('loras'); };
         const draw = () => {
             const mine = new Set(own[l.model] || []);
-            chips.replaceChildren(...wordsOf(l).map((w) => (mine.has(w) ? el('span', { className: 'ownw' }, wordBtn(w), icon('x', 'Забыть слово «' + w + '»', () => { own[l.model] = own[l.model].filter((x) => x !== w); mem.set('words', own); capture(); draw(); if (U.loras.includes(l)) put('loras'); }, 'mini')) : wordBtn(w))));
+            chips.replaceChildren(...wordsOf(l).map((w) => (mine.has(w) ? el('span', { className: 'ownw' }, wordBtn(w, l), icon('x', 'Забыть слово «' + w + '»', () => { own[l.model] = own[l.model].filter((x) => x !== w); mem.set('words', own); capture(); draw(); if (U.loras.includes(l)) put('loras'); }, 'mini')) : wordBtn(w, l))));
             if (!chips.children.length) chips.append(el('span', { className: 'hint', textContent: 'Автор слов не указал. Поищи в описании ниже.' }));
         };
         const sel = () => { const s = getSelection(), t = String(s).trim(); if (t && t.length < 300 && s.anchorNode && text.contains(s.anchorNode)) inp.value = t.replace(/\s+/g, ' '); };
@@ -802,8 +818,9 @@
                         !run && el('div', { className: 'bar2' }, button(on.length > 1 ? `Сохранить ${Math.min(on.length, 3)}` : 'Сохранить', keep, on.length ? 'go1' : 'hid'), button('Выбросить', () => { D.run = ''; D.keys = []; D.off.clear(); draw(); })));
                 }
                 body.push(field('Промпт для превью', t), ...helpers(), el('div', { className: 'bar2' }, button(run ? 'Рисуется…' : keys.length || old.length ? 'Нарисовать ещё 3' : 'Нарисовать 3 варианта', () => { if (!run) paint(); }),
+                    button('Рисовать с ним', () => { const p = t.value.trim(); if (!p) { t.focus(); return; } areaNow = $('prompt'); enlist(l); write(p); document.querySelectorAll('dialog[open]').forEach((x) => x.close()); }),
                     button('Запомнить промпт для всех', () => act('Сохраняю…', async () => { let b = t.value.trim(); for (const w of wordsOf(l).map((x) => x.replace(/[,\s]+$/, ''))) if (b.startsWith(w)) b = b.slice(w.length).replace(/^[\s,]+/, ''); await Keep.template(b); tpl = b || TEMPLATE; }))),
-                    el('div', { className: 'hint', textContent: 'Рисует выбранной моделью: эта лора и все, что включены галочкой. Подойдёт и любая готовая картинка: открой её крупно и нажми значок с портретом.' }));
+                    el('div', { className: 'hint', textContent: 'Превью рисует выбранной моделью: эта лора, даже если она выключена, и все, что включены галочкой. «Рисовать с ним» поставит этот промпт в главное окошко и включит лору. Подойдёт и любая готовая картинка: открой её крупно и нажми значок с портретом.' }));
             }
             if (busy) body.push(el('div', { className: 'hint', textContent: busy }));
             if (bad) body.push(el('div', { className: 'error', role: 'alert', textContent: 'Не получилось: ' + bad }));
@@ -1540,7 +1557,7 @@
             } else if (tab === 'put') {
                 const bits = Pre.list('bit').filter((b) => !w || b.id !== w.id), list = Wild.list(), ls = U.loras.filter((l) => l.on && wordsOf(l).length);
                 pane.replaceChildren(el('h3', { textContent: 'Вайлдкарды' }), list.length ? el('div', { className: 'bar2 keepf' }, list.map((x) => { const b = el('button', { type: 'button', className: 'pill wn' + (inPrompt(x) ? ' on' : ''), textContent: x.name, title: inPrompt(x) ? 'Убрать из промпта' : 'Вставить туда, где курсор', on: { click: () => wildToggle(x) } }); b.dataset.w = x.name; return b; })) : el('div', { className: 'hint', textContent: 'Списков пока нет' }),
-                    el('h3', { textContent: 'Слова включённых лор' }), ...(ls.length ? ls.map((l) => el('div', { className: 'keepf' }, el('div', { className: 'hint', textContent: l.name }), el('div', { className: 'bar2' }, wordsOf(l).map(wordBtn)))) : [el('div', { className: 'hint', textContent: 'У включённых лор слов нет' })]), ...(bits.length ? [el('h3', { textContent: 'Кусочки' }), el('div', { className: 'bar2 keepf' }, bits.map((b) => { const n = el('button', { type: 'button', className: 'pill' + (hasBit(b) ? ' on' : ''), title: b.text, textContent: b.name, on: { click: () => { bitToggle(b); n.classList.toggle('on', hasBit(b)); } } }); return n; }))] : []));
+                    el('h3', { textContent: 'Слова включённых лор' }), ...(ls.length ? ls.map((l) => el('div', { className: 'keepf' }, el('div', { className: 'hint', textContent: l.name }), el('div', { className: 'bar2' }, wordsOf(l).map((w) => wordBtn(w, l))))) : [el('div', { className: 'hint', textContent: 'У включённых лор слов нет' })]), ...(bits.length ? [el('h3', { textContent: 'Кусочки' }), el('div', { className: 'bar2 keepf' }, bits.map((b) => { const n = el('button', { type: 'button', className: 'pill' + (hasBit(b) ? ' on' : ''), title: b.text, textContent: b.name, on: { click: () => { bitToggle(b); n.classList.toggle('on', hasBit(b)); } } }); return n; }))] : []));
             } else if (tab === 'say') {
                 const list = chunks(t.value), left = unsaid().length;
                 pane.replaceChildren(el('div', { className: 'bar2' }, btn(left ? (list.length > left ? `Перевести новое: ${left}` : 'Показать по-русски') : 'Всё переведено', toRussian, left ? 'go1' : ''), RUS.test(t.value) ? btn('Русское на английский', toEnglish, '', 'Выделенный кусок или всё русское в промпте') : ''),
